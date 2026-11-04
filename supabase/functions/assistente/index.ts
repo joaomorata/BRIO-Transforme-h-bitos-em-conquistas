@@ -6,7 +6,9 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const DAILY_LIMIT = 20;
+const DAILY_LIMIT = 20; // por aluno
+// Teto de segurança para o app inteiro: protege a cota da IA contra contas criadas em massa.
+const GLOBAL_DAILY_LIMIT = 500;
 const HISTORY_SIZE = 10;
 const MAX_MESSAGE_CHARS = 4000; // questões do vestibular podem ser longas
 
@@ -106,6 +108,17 @@ Deno.serve(async (req) => {
 
   if ((usedToday ?? 0) >= DAILY_LIMIT) {
     return json({ error: `Você atingiu o limite de ${DAILY_LIMIT} perguntas por dia. Volte amanhã.` }, 429);
+  }
+
+  // Teto global do dia (todas as contas somadas).
+  const { count: usedGlobalToday } = await admin
+    .from("assistant_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("role", "user")
+    .gte("created_at", startOfDay.toISOString());
+
+  if ((usedGlobalToday ?? 0) >= GLOBAL_DAILY_LIMIT) {
+    return json({ error: "O assistente atingiu o limite de uso de hoje. Tente amanhã." }, 429);
   }
 
   // Últimas mensagens para dar contexto. Como só gravamos pares completos

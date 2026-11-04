@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   BookOpen, Trophy, RotateCcw, CheckCircle2, XCircle, Loader2, CalendarClock, Plus, Trash2, Play,
   Atom, Landmark, Globe2, Calculator, BookText, Monitor, Palette, Dumbbell,
+  GraduationCap, BookMarked, Check, Target, Clock,
 } from "lucide-react";
 import { differenceInCalendarDays, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -10,6 +11,7 @@ import { useApp } from "@/context/AppContext";
 import { STUDY_QUESTIONS } from "@/data/studyQuestions";
 import EnemPractice from "@/components/estudar/EnemPractice";
 import BluexPractice from "@/components/estudar/BluexPractice";
+import { cn } from "@/lib/utils";
 
 const SUBJECTS = [
   { id: 17, label: "Ciências", icon: Atom },
@@ -29,6 +31,15 @@ const DIFFICULTIES = [
   { id: "medium", label: "Médio", xp: 20, color: "hsl(45 90% 60%)" },
   { id: "hard", label: "Difícil", xp: 30, color: "hsl(0 72% 55%)" },
 ];
+
+const TABS = [
+  { id: "practice", label: "Praticar", icon: BookOpen },
+  { id: "enem", label: "ENEM", icon: GraduationCap },
+  { id: "vestibular", label: "Vestibular", icon: BookMarked },
+  { id: "examMode", label: "Modo Prova", icon: CalendarClock },
+] as const;
+
+const LETTERS = ["A", "B", "C", "D"];
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -57,6 +68,13 @@ function recommendPace(daysRemaining: number): string {
   if (daysRemaining <= 7) return "Essa semana, tente 1 sessão por dia.";
   if (daysRemaining <= 14) return "Recomendo 3 a 4 sessões por semana.";
   return "2 sessões por semana já ajudam — vá aumentando conforme a data se aproximar.";
+}
+
+// Cor da faixa lateral do plano de prova, conforme a proximidade da data.
+function urgencyColor(daysRemaining: number): string {
+  if (daysRemaining <= 3) return "bg-destructive";
+  if (daysRemaining <= 7) return "bg-[hsl(45_90%_60%)]";
+  return "bg-primary";
 }
 
 interface Question {
@@ -165,45 +183,42 @@ export default function Estudar() {
 
   return (
     <div className="space-y-6 max-w-2xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-heading font-bold text-foreground">Estudar</h1>
-            <p className="text-sm text-muted-foreground">Pratique em português e ganhe XP real.</p>
+      {/* Cabeçalho */}
+      <div className="flex items-center gap-3">
+        <div className="w-11 h-11 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
+          <BookOpen className="w-5 h-5 text-primary" />
+        </div>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-heading font-bold text-foreground leading-tight">Estudar</h1>
+          <p className="text-sm text-muted-foreground">Pratique em português e ganhe XP real.</p>
+        </div>
       </div>
 
-      <div className="flex gap-2 bg-secondary/50 border border-border rounded-xl p-1">
-        <button
-          onClick={() => setPageView("practice")}
-          className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors ${
-            pageView === "practice" ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Praticar
-        </button>
-        <button
-          onClick={() => setPageView("enem")}
-          className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors ${
-            pageView === "enem" ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          ENEM
-        </button>
-        <button
-          onClick={() => setPageView("vestibular")}
-          className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors ${
-            pageView === "vestibular" ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Vestibular
-        </button>
-        <button
-          onClick={() => setPageView("examMode")}
-          className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-            pageView === "examMode" ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <CalendarClock className="w-3.5 h-3.5" />
-          Modo Prova
-        </button>
+      {/* Abas */}
+      <div className="grid grid-cols-4 gap-1 bg-secondary/50 border border-border rounded-2xl p-1">
+        {TABS.map((tab) => {
+          const active = pageView === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setPageView(tab.id)}
+              className={cn(
+                "relative h-10 rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5",
+                active ? "text-white" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="estudar-tab"
+                  className="absolute inset-0 rounded-xl bg-primary shadow-[0_4px_16px_hsl(250_85%_65%/0.3)]"
+                  transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                />
+              )}
+              <tab.icon className="relative w-3.5 h-3.5 hidden sm:block" />
+              <span className="relative">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {pageView === "enem" && <EnemPractice />}
@@ -211,10 +226,18 @@ export default function Estudar() {
 
       {pageView === "examMode" ? (
         <div className="space-y-5">
-          <div className="bg-card border border-border rounded-2xl p-6">
-            <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-4">
-              Nova prova
-            </p>
+          {/* Nova prova */}
+          <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
+                <Target className="w-4 h-4 text-primary" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-foreground">Nova prova</p>
+                <p className="text-xs text-muted-foreground">Marque a matéria e a data para receber um plano.</p>
+              </div>
+            </div>
+
             <div className="flex flex-col sm:flex-row gap-3">
               <select
                 value={examSubjectId}
@@ -252,10 +275,14 @@ export default function Estudar() {
             </div>
           </div>
 
+          {/* Planos */}
           {examPlans.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">
-              Nenhuma prova marcada ainda. Adicione uma matéria e uma data acima.
-            </p>
+            <div className="flex flex-col items-center text-center gap-2 py-8">
+              <CalendarClock className="w-6 h-6 text-muted-foreground" />
+              <p className="text-sm text-muted-foreground">
+                Nenhuma prova marcada ainda. Adicione uma matéria e uma data acima.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3">
               {examPlans
@@ -266,41 +293,52 @@ export default function Estudar() {
                   const accuracy = subjectAccuracy(quizResults, plan.subject_id);
                   const subject = SUBJECTS.find((s) => s.id === plan.subject_id);
                   return (
-                    <div key={plan.id} className="bg-card border border-border rounded-2xl p-5">
+                    <div key={plan.id} className="relative bg-card border border-border rounded-2xl p-5 pl-6 overflow-hidden">
+                      <span className={cn("absolute left-0 top-0 bottom-0 w-1", urgencyColor(daysRemaining))} />
+
                       <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-semibold text-foreground flex items-center gap-2">
-                            {subject && <subject.icon className="w-4 h-4 text-muted-foreground" />}
-                            {plan.subject_label}
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {format(new Date(`${plan.exam_date}T00:00:00`), "d 'de' MMMM", { locale: ptBR })}
-                            {" · "}
-                            {daysRemaining < 0
-                              ? "data já passou"
-                              : daysRemaining === 0
-                              ? "é hoje"
-                              : `${daysRemaining} dia${daysRemaining === 1 ? "" : "s"} restante${daysRemaining === 1 ? "" : "s"}`}
-                          </p>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-secondary/60 border border-border flex items-center justify-center shrink-0">
+                            {subject && <subject.icon className="w-4 h-4 text-primary" />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground">{plan.subject_label}</p>
+                            <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                              <Clock className="w-3 h-3" />
+                              {format(new Date(`${plan.exam_date}T00:00:00`), "d 'de' MMMM", { locale: ptBR })}
+                              {" · "}
+                              {daysRemaining < 0
+                                ? "data já passou"
+                                : daysRemaining === 0
+                                ? "é hoje"
+                                : `${daysRemaining} dia${daysRemaining === 1 ? "" : "s"} restante${daysRemaining === 1 ? "" : "s"}`}
+                            </p>
+                          </div>
                         </div>
                         <button
                           onClick={() => deleteExamPlan(plan.id)}
-                          className="text-muted-foreground hover:text-destructive transition-colors p-1"
+                          className="text-muted-foreground hover:text-destructive transition-colors p-1.5 rounded-lg hover:bg-destructive/10"
                           aria-label="Remover plano"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <p className="text-xs text-muted-foreground mt-3">{recommendPace(daysRemaining)}</p>
+                      <p className="text-xs text-muted-foreground mt-3 leading-relaxed">{recommendPace(daysRemaining)}</p>
 
-                      <div className="flex items-center justify-between mt-4">
+                      <div className="flex items-center justify-between gap-3 mt-4 pt-4 border-t border-border">
                         <span className="text-xs text-muted-foreground">
-                          {accuracy === null ? "Sem histórico ainda nessa matéria" : `Seu aproveitamento: ${accuracy}%`}
+                          {accuracy === null ? (
+                            "Sem histórico ainda nessa matéria"
+                          ) : (
+                            <>
+                              Aproveitamento: <span className="font-semibold text-foreground">{accuracy}%</span>
+                            </>
+                          )}
                         </span>
                         <button
                           onClick={() => practiceFromExamPlan(plan.subject_id)}
-                          className="h-9 px-3 bg-primary/10 hover:bg-primary/20 text-primary rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                          className="h-9 px-3.5 bg-primary/10 hover:bg-primary/20 text-primary rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
                         >
                           <Play className="w-3 h-3" />
                           Praticar agora
@@ -322,7 +360,7 @@ export default function Estudar() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="space-y-5"
+            className="space-y-4"
           >
             {error && (
               <div className="bg-destructive/10 border border-destructive/20 text-destructive text-sm px-4 py-3 rounded-xl">
@@ -330,50 +368,64 @@ export default function Estudar() {
               </div>
             )}
 
-            <div className="bg-card border border-border rounded-2xl p-6">
-              <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-4">
-                Escolha a matéria
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {SUBJECTS.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => setSelectedSubject(s)}
-                    className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all duration-200 ${
-                      selectedSubject?.id === s.id
-                        ? "border-primary bg-primary/10 scale-[1.04]"
-                        : "border-border hover:border-primary/40 hover:bg-secondary/50"
-                    }`}
-                  >
-                    <s.icon className="w-5 h-5 text-primary" />
-                    <span className="text-xs font-semibold text-center leading-tight">{s.label}</span>
-                  </button>
-                ))}
+            {/* 1. Matéria */}
+            <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-mono text-muted-foreground uppercase tracking-widest">1 · Matéria</p>
+                {selectedSubject && (
+                  <span className="text-xs text-primary font-semibold">{selectedSubject.label}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {SUBJECTS.map((s) => {
+                  const active = selectedSubject?.id === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      onClick={() => setSelectedSubject(s)}
+                      className={cn(
+                        "relative flex flex-col items-center gap-2 p-4 rounded-xl border transition-all duration-200",
+                        active
+                          ? "border-primary bg-primary/10 shadow-[0_0_0_1px_hsl(250_85%_65%/0.4)]"
+                          : "border-border bg-secondary/30 hover:border-primary/40 hover:bg-secondary/60"
+                      )}
+                    >
+                      {active && (
+                        <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-primary flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 text-white" />
+                        </span>
+                      )}
+                      <s.icon className={cn("w-5 h-5", active ? "text-primary" : "text-muted-foreground")} />
+                      <span className="text-xs font-semibold text-center leading-tight">{s.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-2xl p-6">
-              <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-4">
-                Dificuldade
-              </p>
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                {DIFFICULTIES.map((d) => (
-                  <button
-                    key={d.id}
-                    onClick={() => setSelectedDifficulty(d)}
-                    className={`flex flex-col items-center gap-1.5 sm:gap-2 p-2.5 sm:p-4 rounded-xl border-2 transition-all duration-200 ${
-                      selectedDifficulty.id === d.id
-                        ? "border-primary bg-primary/10 scale-[1.04]"
-                        : "border-border hover:border-primary/40 hover:bg-secondary/50"
-                    }`}
-                  >
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
-                    <span className="text-xs sm:text-sm font-semibold">{d.label}</span>
-                    <span className="text-[10px] sm:text-xs text-primary font-mono font-bold text-center">
-                      +{d.xp} XP<span className="hidden sm:inline">/acerto</span>
-                    </span>
-                  </button>
-                ))}
+            {/* 2. Dificuldade */}
+            <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
+              <p className="text-[11px] font-mono text-muted-foreground uppercase tracking-widest">2 · Dificuldade</p>
+              <div className="grid grid-cols-3 gap-2.5">
+                {DIFFICULTIES.map((d) => {
+                  const active = selectedDifficulty.id === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      onClick={() => setSelectedDifficulty(d)}
+                      className={cn(
+                        "flex flex-col items-center gap-1.5 p-3 sm:p-4 rounded-xl border transition-all duration-200",
+                        active
+                          ? "border-primary bg-primary/10"
+                          : "border-border bg-secondary/30 hover:border-primary/40 hover:bg-secondary/60"
+                      )}
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} />
+                      <span className="text-sm font-semibold">{d.label}</span>
+                      <span className="text-[11px] text-primary font-mono font-bold">+{d.xp} XP/acerto</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -382,7 +434,7 @@ export default function Estudar() {
               disabled={!selectedSubject}
               className="w-full h-12 bg-primary hover:bg-primary/90 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-semibold flex items-center justify-center gap-2 transition-all shadow-[0_4px_20px_hsl(250_85%_65%/0.25)]"
             >
-              <BookOpen className="w-4 h-4" />
+              <Play className="w-4 h-4" />
               {selectedSubject ? `Começar — ${selectedSubject.label}` : "Selecione uma matéria"}
             </button>
           </motion.div>
@@ -412,48 +464,51 @@ export default function Estudar() {
             transition={{ duration: 0.25 }}
             className="space-y-4"
           >
-            {/* Barra de progresso */}
-            <div className="flex items-center gap-3">
-              <div className="flex-1 h-2 bg-secondary rounded-full overflow-hidden">
-                <motion.div
-                  className="h-full bg-primary rounded-full"
-                  animate={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
-                  transition={{ duration: 0.4 }}
-                />
+            {/* Progresso */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  {selectedSubject && <selectedSubject.icon className="w-3.5 h-3.5" />}
+                  {selectedSubject?.label}
+                  <span className="text-muted-foreground/60">·</span>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: selectedDifficulty.color }}
+                    />
+                    {selectedDifficulty.label}
+                  </span>
+                </span>
+                <span className="font-mono text-primary font-bold">+{totalXP} XP</span>
               </div>
-              <span className="text-xs text-muted-foreground font-mono shrink-0">
-                {currentIndex + 1}/{questions.length}
-              </span>
-            </div>
-
-            {/* Info topo */}
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                {selectedSubject && <selectedSubject.icon className="w-3.5 h-3.5" />}
-                {selectedSubject?.label} · {selectedDifficulty.label}
-              </span>
-              <span className="text-xs font-mono text-primary font-bold">+{totalXP} XP</span>
+              <div className="flex items-center gap-3">
+                <div className="flex-1 h-1.5 bg-secondary rounded-full overflow-hidden">
+                  <motion.div
+                    className="h-full bg-primary rounded-full"
+                    animate={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                    transition={{ duration: 0.4 }}
+                  />
+                </div>
+                <span className="text-xs text-muted-foreground font-mono shrink-0">
+                  {currentIndex + 1}/{questions.length}
+                </span>
+              </div>
             </div>
 
             {/* Pergunta */}
             <div className="bg-card border border-border rounded-2xl p-6">
-              <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-3">
+              <p className="text-[11px] font-mono text-primary uppercase tracking-widest mb-3">
                 Questão {currentIndex + 1}
               </p>
-              <p className="text-base font-semibold leading-relaxed">{current.question}</p>
+              <p className="text-base font-semibold leading-relaxed text-foreground">{current.question}</p>
             </div>
 
             {/* Opções */}
-            <div className="grid gap-3">
+            <div className="grid gap-2.5">
               {current.options.map((opt, i) => {
                 const isCorrect = opt === current.correct;
                 const isSelected = opt === selected;
                 const revealed = selected !== null;
-
-                let cls = "border-border hover:border-primary/50 hover:bg-secondary/50";
-                if (revealed && isCorrect) cls = "border-accent bg-accent/10";
-                else if (revealed && isSelected && !isCorrect) cls = "border-destructive bg-destructive/10";
-                else if (revealed) cls = "border-border opacity-40";
 
                 return (
                   <motion.button
@@ -463,10 +518,23 @@ export default function Estudar() {
                     transition={{ delay: i * 0.06 }}
                     onClick={() => handleAnswer(opt)}
                     disabled={revealed}
-                    className={`w-full text-left p-4 rounded-xl border-2 transition-all duration-200 flex items-center gap-3 ${cls}`}
+                    className={cn(
+                      "w-full text-left p-3.5 rounded-xl border transition-all duration-200 flex items-center gap-3",
+                      revealed && isCorrect && "border-accent bg-accent/10",
+                      revealed && isSelected && !isCorrect && "border-destructive bg-destructive/10",
+                      !revealed && "border-border bg-card hover:border-primary/50",
+                      revealed && !isCorrect && !isSelected && "border-border bg-card opacity-50"
+                    )}
                   >
-                    <span className="text-xs font-mono text-muted-foreground w-5 shrink-0">
-                      {["A", "B", "C", "D"][i]}
+                    <span
+                      className={cn(
+                        "w-7 h-7 rounded-lg border flex items-center justify-center text-xs font-mono font-bold shrink-0",
+                        revealed && isCorrect && "border-accent text-accent",
+                        revealed && isSelected && !isCorrect && "border-destructive text-destructive",
+                        !revealed && "border-border text-muted-foreground"
+                      )}
+                    >
+                      {LETTERS[i]}
                     </span>
                     <span className="text-sm font-medium flex-1 leading-snug">{opt}</span>
                     {revealed && isCorrect && <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />}
@@ -482,22 +550,28 @@ export default function Estudar() {
                 <motion.div
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className={`flex items-center justify-between p-4 rounded-xl border ${
+                  className={cn(
+                    "flex items-center justify-between gap-3 p-4 rounded-xl border",
                     selected === current.correct
                       ? "bg-accent/10 border-accent/20 text-accent"
                       : "bg-destructive/10 border-destructive/20 text-destructive"
-                  }`}
+                  )}
                 >
-                  <span className="text-sm font-semibold">
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    {selected === current.correct ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <XCircle className="w-4 h-4 shrink-0" />
+                    )}
                     {selected === current.correct
                       ? `Correto! +${selectedDifficulty.xp} XP`
                       : `Errou! Resposta: ${current.correct}`}
                   </span>
                   <button
                     onClick={nextQuestion}
-                    className="text-sm font-bold text-primary hover:underline underline-offset-2"
+                    className="h-9 px-3.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary/90 transition-colors shrink-0"
                   >
-                    {currentIndex + 1 >= questions.length ? "Ver resultado →" : "Próxima →"}
+                    {currentIndex + 1 >= questions.length ? "Ver resultado" : "Próxima"}
                   </button>
                 </motion.div>
               )}
@@ -525,16 +599,18 @@ export default function Estudar() {
               </p>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:gap-4 w-full">
-              <div className="bg-secondary rounded-xl p-2.5 sm:p-4">
-                <p className="text-lg sm:text-2xl font-heading font-black">{score}/{questions.length}</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
+              <div className="bg-secondary/60 border border-border rounded-xl p-3 sm:p-4">
+                <p className="text-lg sm:text-2xl font-heading font-black">
+                  {score}/{questions.length}
+                </p>
                 <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">Acertos</p>
               </div>
-              <div className="bg-primary/10 border border-primary/20 rounded-xl p-2.5 sm:p-4">
+              <div className="bg-primary/10 border border-primary/20 rounded-xl p-3 sm:p-4">
                 <p className="text-lg sm:text-2xl font-heading font-black text-primary">+{totalXP}</p>
                 <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">XP ganho</p>
               </div>
-              <div className="bg-secondary rounded-xl p-2.5 sm:p-4">
+              <div className="bg-secondary/60 border border-border rounded-xl p-3 sm:p-4">
                 <p className="text-lg sm:text-2xl font-heading font-black">
                   {Math.round((score / questions.length) * 100)}%
                 </p>
