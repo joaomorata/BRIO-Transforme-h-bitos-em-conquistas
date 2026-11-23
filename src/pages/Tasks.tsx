@@ -1,23 +1,45 @@
-import { useState } from "react";
+
+import { useMemo, useState } from "react";
 import { useApp } from "@/context/AppContext";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus } from "lucide-react";
+import {
+  Plus,
+  ListTodo,
+  CircleCheck,
+  Clock3,
+  CalendarDays,
+} from "lucide-react";
+
 import TaskForm from "@/components/tasks/TaskForm";
 import TaskItem from "@/components/tasks/TaskItem";
+import WeeklyPlannerCard from "@/components/dashboard/WeeklyPlannerCard";
+
 import type { Task } from "@/context/AppContext";
+
+type TaskFilter = "all" | "active" | "completed";
 
 export default function Tasks() {
   const [showForm, setShowForm] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [filter, setFilter] = useState<"all" | "active" | "completed">("all");
-  const { tasks, completeTask, addTask, updateTask, deleteTask } = useApp();
+  const [filter, setFilter] = useState<TaskFilter>("all");
 
-  const handleSubmit = (data: Omit<Task, "id" | "created_at" | "status">) => {
+  const {
+    tasks,
+    completeTask,
+    addTask,
+    updateTask,
+    deleteTask,
+  } = useApp();
+
+  const handleSubmit = (
+    data: Omit<Task, "id" | "created_at" | "status">
+  ) => {
     if (editingTask) {
       updateTask(editingTask.id, data);
     } else {
       addTask(data);
     }
+
     setShowForm(false);
     setEditingTask(null);
   };
@@ -27,32 +49,129 @@ export default function Tasks() {
     setShowForm(true);
   };
 
-  const filteredTasks = tasks.filter((t) => {
-    if (filter === "all") return true;
-    if (filter === "active") return t.status !== "completed";
-    if (filter === "completed") return t.status === "completed";
-    return true;
-  });
+  const handleNewTask = () => {
+    const wasEditing = editingTask !== null;
+
+    setEditingTask(null);
+    setShowForm(wasEditing ? true : !showForm);
+  };
+
+  const handleCancel = () => {
+    setShowForm(false);
+    setEditingTask(null);
+  };
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      if (filter === "active") {
+        return task.status !== "completed";
+      }
+
+      if (filter === "completed") {
+        return task.status === "completed";
+      }
+
+      return true;
+    });
+  }, [tasks, filter]);
+
+  const summary = useMemo(() => {
+    const completed = tasks.filter(
+      (task) => task.status === "completed"
+    ).length;
+
+    const pending = tasks.length - completed;
+
+    const withDeadline = tasks.filter(
+      (task) =>
+        task.status === "pending" &&
+        Boolean(task.due_date)
+    ).length;
+
+    return {
+      total: tasks.length,
+      completed,
+      pending,
+      withDeadline,
+    };
+  }, [tasks]);
+
+  const filters: {
+    id: TaskFilter;
+    label: string;
+  }[] = [
+    { id: "all", label: "Todas" },
+    { id: "active", label: "Ativas" },
+    { id: "completed", label: "Concluídas" },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-2xl font-heading font-bold text-foreground">Tarefas</h1>
-          <p className="text-sm text-muted-foreground">Gerencie suas atividades e ganhe XP.</p>
+          <h1 className="font-heading text-2xl font-bold text-foreground">
+            Tarefas
+          </h1>
+
+          <p className="mt-1 text-sm text-muted-foreground">
+            Organize suas atividades, planeje sua semana e ganhe XP.
+          </p>
         </div>
+
         <button
-          onClick={() => {
-            // Se já tem uma edição aberta, "Nova Tarefa" troca pro form em branco
-            // em vez de fechar o painel (só alterna quando já é um form de nova tarefa).
-            const wasEditing = editingTask !== null;
-            setEditingTask(null);
-            setShowForm(wasEditing ? true : !showForm);
-          }}
-          className="flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition-colors"
+          type="button"
+          onClick={handleNewTask}
+          className="flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
         >
-          <Plus className="w-4 h-4" /> Nova Tarefa
+          <Plus className="h-4 w-4" />
+          Nova Tarefa
         </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          {
+            label: "Total de tarefas",
+            value: summary.total,
+            icon: ListTodo,
+          },
+          {
+            label: "Pendentes",
+            value: summary.pending,
+            icon: Clock3,
+          },
+          {
+            label: "Concluídas",
+            value: summary.completed,
+            icon: CircleCheck,
+          },
+          {
+            label: "Com prazo",
+            value: summary.withDeadline,
+            icon: CalendarDays,
+          },
+        ].map((item) => {
+          const Icon = item.icon;
+
+          return (
+            <div
+              key={item.label}
+              className="rounded-2xl border border-border bg-card p-4"
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">
+                  {item.label}
+                </span>
+
+                <Icon className="h-4 w-4 text-primary" />
+              </div>
+
+              <p className="text-2xl font-bold text-foreground">
+                {item.value}
+              </p>
+            </div>
+          );
+        })}
       </div>
 
       <AnimatePresence>
@@ -61,51 +180,74 @@ export default function Tasks() {
             key={editingTask?.id ?? "new"}
             task={editingTask}
             onSubmit={handleSubmit}
-            onCancel={() => { setShowForm(false); setEditingTask(null); }}
+            onCancel={handleCancel}
           />
         )}
       </AnimatePresence>
 
-      <div className="flex gap-2">
-        {(["all", "active", "completed"] as const).map((f) => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
-              filter === f
-                ? "bg-primary text-white"
-                : "bg-card border border-border text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {f === "all" ? "Todas" : f === "active" ? "Ativas" : "Concluídas"}
-          </button>
-        ))}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            Minhas atividades
+          </h2>
+
+          <div className="flex flex-wrap gap-2">
+            {filters.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setFilter(item.id)}
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition-all ${
+                  filter === item.id
+                    ? "bg-primary text-white"
+                    : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+          <AnimatePresence>
+            {filteredTasks.map((task) => (
+              <TaskItem
+                key={task.id}
+                task={task}
+                onComplete={(selected) =>
+                  completeTask(selected.id)
+                }
+                onEdit={handleEdit}
+                onDelete={(selected) =>
+                  deleteTask(selected.id)
+                }
+              />
+            ))}
+          </AnimatePresence>
+
+          {filteredTasks.length === 0 && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="py-16 text-center"
+            >
+              <ListTodo className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+
+              <p className="text-sm text-muted-foreground">
+                Nenhuma tarefa encontrada.
+              </p>
+
+              <p className="mt-1 text-xs text-muted-foreground">
+                Crie uma tarefa para começar a organizar sua rotina!
+              </p>
+            </motion.div>
+          )}
+        </div>
       </div>
 
-      <div className="space-y-2 bg-card rounded-2xl p-4 border border-border">
-        <AnimatePresence>
-          {filteredTasks.map((task) => (
-            <TaskItem
-              key={task.id}
-              task={task}
-              onComplete={(t) => completeTask(t.id)}
-              onEdit={handleEdit}
-              onDelete={(t) => deleteTask(t.id)}
-            />
-          ))}
-        </AnimatePresence>
-        {filteredTasks.length === 0 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="text-center py-16"
-          >
-            <p className="text-muted-foreground">Nenhuma tarefa encontrada.</p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Crie sua primeira tarefa e comece a evoluir!
-            </p>
-          </motion.div>
-        )}
+      <div className="pt-2">
+        <WeeklyPlannerCard />
       </div>
     </div>
   );

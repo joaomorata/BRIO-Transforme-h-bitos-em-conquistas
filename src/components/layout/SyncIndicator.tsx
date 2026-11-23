@@ -10,13 +10,18 @@ const CONFIG = {
 
 export default function SyncIndicator() {
   const { syncStatus } = useApp();
-  const { icon: Icon, label, className } = CONFIG[syncStatus];
+  const pendingWithInternet = syncStatus === "offline" && navigator.onLine;
+  const { icon: Icon, label, className } = pendingWithInternet
+    ? { icon: RefreshCw, label: "Sincronização pendente", className: "text-amber-500" }
+    : CONFIG[syncStatus];
 
   return (
     <div
       className="flex items-center gap-1.5 text-xs text-muted-foreground bg-card border border-border rounded-full px-3 py-1.5"
       title={
-        syncStatus === "offline"
+        pendingWithInternet
+          ? "Há alterações locais aguardando confirmação ou revisão no Supabase."
+          : syncStatus === "offline"
           ? "Sem conexão com o Supabase — seus dados continuam salvos neste dispositivo."
           : "Seus dados estão salvos na nuvem."
       }

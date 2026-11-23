@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { format, subDays } from "date-fns";
 import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/context/AuthContext";
+import { enqueueTask, flushTaskQueue, hasPendingTasks, overlayPendingTasks } from "@/lib/taskSyncQueue";
 
 export interface Task {
   id: string;
@@ -15,6 +16,20 @@ export interface Task {
   due_date?: string;
   created_at: string;
   completed_at?: string;
+  revision?: number;
+  planned_date?: string | null;
+  planned_time?: string | null;
+}
+
+// Converte campos de data vazios para NULL antes de enviar ao PostgreSQL.
+// Uma string vazia ("") não é aceita em colunas DATE ou TIMESTAMP.
+function taskForSupabase(task: Task, userId: string) {
+  return {
+    ...task,
+    user_id: userId,
+    due_date: task.due_date?.trim() || null,
+    completed_at: task.completed_at?.trim() || null,
+  };
 }
 
 // XP fixo por tarefa concluída. O campo "XP Recompensa" foi removido do formulário.
@@ -323,6 +338,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [quizResults, setQuizResults] = useState<QuizResult[]>(() => readLocalQuiz(userId));
   const [examPlans, setExamPlans] = useState<ExamPlan[]>(() => readLocalExamPlans(userId));
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
+  const [retryVersion, setRetryVersion] = useState(0);
+
+  // Retenta a sincronização ao reconectar e periodicamente enquanto houver
+  // pendências. Não depende de atualizar manualmente a página.
+  useEffect(() => {
+    if (!userId) return;
+    const retry = () => {
+      if (navigator.onLine && readPending(userId) > 0) {
+        setRetryVersion((version) => version + 1);
+      }
+    };
+    window.addEventListener("online", retry);
+    const interval = window.setInterval(retry, 30000);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.clearInterval(interval);
+    };
+  }, [userId]);
+
+  // Envia operações de tarefas pendentes ao iniciar, ao reconectar e periodicamente.
+  // Não reinicia os outros estados a cada tentativa.
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const retryTasks = async () => {
+      if (!navigator.onLine || !hasPendingTasks(userId)) return;
+      if (active) setSyncStatus("syncing");
+      const success = await flushTaskQueue(userId);
+      if (!active) return;
+      setSyncStatus(success && readPending(userId) === 0 && !hasPendingTasks(userId)
+        ? "synced" : "offline");
+    };
+    void retryTasks();
+    window.addEventListener("online", retryTasks);
+    const interval = window.setInterval(retryTasks, 30000);
+    return () => {
+      active = false;
+      window.removeEventListener("online", retryTasks);
+      window.clearInterval(interval);
+    };
+  }, [userId]);
+
+  // Apos confirmacao no servidor, atualiza a revisao sem modificar o conteudo
+  // mais recente (inclusive quando houve edicao durante a requisicao).
+  useEffect(() => {
+    const onRevision = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId: string; taskId: string; revision: number }>).detail;
+      if (detail.userId !== userId) return;
+      setTasks((current) => current.map((task) => task.id === detail.taskId
+        ? { ...task, revision: detail.revision } : task));
+    };
+    window.addEventListener("brio:task-revision", onRevision);
+    return () => window.removeEventListener("brio:task-revision", onRevision);
+  }, [userId]);
 
   // Guarda o id do usuário atual sem precisar recriar os callbacks de push a cada troca.
   const userIdRef = useRef(userId);
@@ -409,23 +478,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           // Exclusões feitas offline vêm antes dos upserts.
           const queued = readDeleteQueue(userId);
+          // Exclusões antigas de tarefas precisam passar pela fila nova.
+          // Não executar uma segunda fila de exclusões em paralelo.
           if (queued.tasks.length > 0) {
-            const { error: delErr } = await supabase.from("tasks").delete().in("id", queued.tasks);
-            if (delErr) throw delErr;
+            for (const id of queued.tasks) // Exclusoes da versao antiga nao tem revisao-base; manter a
+              // fila antiga intacta e impedir exclusao insegura.
+              console.warn("[BRIO] Exclusao antiga requer conciliacao manual:", id);
           }
           if (queued.exam_plans.length > 0) {
             const { error: delErr } = await supabase.from("exam_plans").delete().in("id", queued.exam_plans);
             if (delErr) throw delErr;
           }
-          writeDeleteQueue(userId, { tasks: [], exam_plans: [] });
+          writeDeleteQueue(userId, { tasks: queued.tasks, exam_plans: [] });
 
-          const localTasksSnap = readLocalTasks(userId);
-          if (localTasksSnap.length > 0) {
-            const { error: tasksErr } = await supabase
-              .from("tasks")
-              .upsert(localTasksSnap.map((t) => ({ ...t, user_id: userId })), { onConflict: "id" });
-            if (tasksErr) throw tasksErr;
-          }
+          // Nunca reenviar o snapshot completo de tarefas: poderia sobrescrever
+          // edições feitas em outro aparelho. Só a fila individual deve gravá-las.
+          // Pendências da versão antiga sem identificação de operação exigem
+          // reconciliação manual; não descartá-las automaticamente.
 
           const localMoodSnap = readLocalMood(userId);
           if (localMoodSnap.length > 0) {
@@ -451,10 +520,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (examErr) throw examErr;
           }
 
-          // Tudo confirmado na nuvem: zera o contador de pendências.
-          localStorage.setItem(pendingKey(userId), "0");
-          if (!cancelled) setSyncStatus("synced");
-        } catch {
+          // Se houve novas edições durante o envio, não podemos declarar a
+          // fila vazia. Isso exigirá outra rodada de sincronização.
+          const remaining = Math.max(0, readPending(userId) - pendingCount);
+          localStorage.setItem(pendingKey(userId), String(remaining));
+          if (!cancelled) setSyncStatus(remaining || hasPendingTasks(userId) ? "offline" : "synced");
+        } catch (error) {
+          console.error("Falha ao sincronizar dados pendentes:", error);
           // Ainda sem internet (ou Supabase fora do ar): mantém o contador
           // e segue 100% funcional com o cache local. Tenta de novo no
           // próximo carregamento ou na próxima mutação.
@@ -514,20 +586,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (tasksError) throw tasksError;
         if (cancelled) return;
 
-        if (taskRows && taskRows.length > 0) {
-          setTasks(
-            taskRows.map((row: Record<string, unknown>) => {
-              const { user_id: _uid, ...rest } = row;
-              return rest as unknown as Task;
-            })
-          );
+        const serverTasks = (taskRows ?? []).map((row: Record<string, unknown>) => {
+          const { user_id: _uid, ...rest } = row;
+          return rest as unknown as Task;
+        });
+        // Nunca sobrescrever no estado uma tarefa criada/editada offline.
+        if (serverTasks.length > 0 || hasPendingTasks(userId)) {
+          setTasks(overlayPendingTasks(userId, serverTasks));
         } else {
-          // Conta nova sem tarefas no banco ainda: envia as tarefas de exemplo locais.
-          const seedTasks = readLocalTasks(userId);
-          await supabase
-            .from("tasks")
-            .insert(seedTasks.map((t) => ({ ...t, user_id: userId })));
-          setTasks(seedTasks);
+          // Banco vazio não significa conta nova: pode ter apagado as tarefas
+          // em outro aparelho. Não restaurar dados de cache por engano.
+          // Tarefas de exemplo, se necessárias, devem ser criadas num fluxo
+          // de onboarding explícito após confirmar que a conta é nova.
+          setTasks([]);
         }
 
         const { data: moodRows, error: moodError } = await supabase
@@ -586,8 +657,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        setSyncStatus("synced");
-      } catch {
+        if (!cancelled) setSyncStatus(readPending(userId) > 0 || hasPendingTasks(userId) ? "offline" : "synced");
+      } catch (error) {
+        console.error("Falha ao carregar/sincronizar dados do Supabase:", error);
         // Sem internet ou projeto fora do ar: segue 100% funcional com o cache local.
         setSyncStatus("offline");
       }
@@ -596,7 +668,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, retryVersion]);
 
   const pushStats = useCallback((next: UserStats) => {
     const uid = userIdRef.current;
@@ -618,7 +690,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       )
       .then(({ error }) => {
         if (!error) bumpPending(uid, -1);
-        setSyncStatus(error ? "offline" : "synced");
+        setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, [user]);
 
@@ -654,34 +726,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pushTaskUpsert = useCallback((task: Task) => {
     const uid = userIdRef.current;
     if (!uid) return;
-    bumpPending(uid, 1);
-    setSyncStatus("syncing");
-    supabase
-      .from("tasks")
-      .upsert({ ...task, user_id: uid }, { onConflict: "id" })
-      .then(({ error }) => {
-        if (!error) bumpPending(uid, -1);
-        setSyncStatus(error ? "offline" : "synced");
-      });
+    enqueueTask(uid, {
+      type: "upsert", task,
+      expectedRevision: task.revision ?? NaN,
+    });
+    setSyncStatus(navigator.onLine ? "syncing" : "offline");
+    void flushTaskQueue(uid).then((success) => {
+      if (userIdRef.current !== uid) return;
+      setSyncStatus(success && !hasPendingTasks(uid) && readPending(uid) === 0
+        ? "synced" : "offline");
+    });
   }, []);
 
-  const pushTaskDelete = useCallback((taskId: string) => {
+  const pushTaskDelete = useCallback((taskId: string, expectedRevision: number) => {
     const uid = userIdRef.current;
     if (!uid) return;
-    queueDelete(uid, "tasks", taskId);
-    bumpPending(uid, 1);
-    setSyncStatus("syncing");
-    supabase
-      .from("tasks")
-      .delete()
-      .eq("id", taskId)
-      .then(({ error }) => {
-        if (!error) {
-          unqueueDelete(uid, "tasks", taskId);
-          bumpPending(uid, -1);
-        }
-        setSyncStatus(error ? "offline" : "synced");
-      });
+    enqueueTask(uid, { type: "delete", taskId, expectedRevision });
+    setSyncStatus(navigator.onLine ? "syncing" : "offline");
+    void flushTaskQueue(uid).then((success) => {
+      if (userIdRef.current !== uid) return;
+      setSyncStatus(success && !hasPendingTasks(uid) && readPending(uid) === 0
+        ? "synced" : "offline");
+    });
   }, []);
 
   const pushMoodEntry = useCallback((entry: MoodEntry) => {
@@ -694,7 +760,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .upsert({ ...entry, user_id: uid }, { onConflict: "id" })
       .then(({ error }) => {
         if (!error) bumpPending(uid, -1);
-        setSyncStatus(error ? "offline" : "synced");
+        setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, []);
 
@@ -708,7 +774,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .upsert({ ...result, user_id: uid }, { onConflict: "id" })
       .then(({ error }) => {
         if (!error) bumpPending(uid, -1);
-        setSyncStatus(error ? "offline" : "synced");
+        setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, []);
 
@@ -722,7 +788,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .upsert({ ...plan, user_id: uid }, { onConflict: "id" })
       .then(({ error }) => {
         if (!error) bumpPending(uid, -1);
-        setSyncStatus(error ? "offline" : "synced");
+        setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, []);
 
@@ -741,7 +807,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           unqueueDelete(uid, "exam_plans", id);
           bumpPending(uid, -1);
         }
-        setSyncStatus(error ? "offline" : "synced");
+        setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, []);
 
@@ -813,6 +879,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...data,
         id: crypto.randomUUID(),
         status: "pending",
+        revision: 0,
         created_at: new Date().toISOString(),
       };
       setTasks((prev) => [newTask, ...prev]);
@@ -835,10 +902,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteTask = useCallback(
     (id: string) => {
+      const task = tasks.find((t) => t.id === id);
+      if (!task) return;
       setTasks((prev) => prev.filter((t) => t.id !== id));
-      pushTaskDelete(id);
+      pushTaskDelete(id, task.revision ?? NaN);
     },
-    [pushTaskDelete]
+    [tasks, pushTaskDelete]
   );
 
   const logMood = useCallback(

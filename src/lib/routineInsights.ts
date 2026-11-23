@@ -26,8 +26,8 @@ const WEEKDAY_LABELS = [
   "sábado",
 ];
 
-const MIN_SAMPLE = 5;
-const MIN_SAMPLE_FOR_WEEKDAY = 8;
+const MIN_SAMPLE = 8;
+const MIN_SAMPLE_FOR_WEEKDAY = 12;
 const WEEKDAY_SHARE_THRESHOLD = 0.28;
 
 function periodFromHour(hour: number): Period {
@@ -44,6 +44,9 @@ export interface RoutineInsight {
   topPeriod?: Period;
   topWeekday?: string;
   insightText?: string;
+  recommendation?: string;
+  confidence: "insuficiente" | "inicial" | "moderada";
+  minimumSample: number;
 }
 
 /**
@@ -54,13 +57,21 @@ export interface RoutineInsight {
  */
 export function computeRoutineInsight(tasks: Task[], moodEntries: MoodEntry[]): RoutineInsight {
   const points: Date[] = [];
+  const now = Date.now();
+  const cutoff = now - 60 * 24 * 60 * 60 * 1000;
+  const addPoint = (timestamp: string) => {
+    const date = new Date(timestamp);
+    if (Number.isFinite(date.getTime()) && date.getTime() <= now && date.getTime() >= cutoff) {
+      points.push(date);
+    }
+  };
 
   tasks.forEach((t) => {
-    if (t.status === "completed" && t.completed_at) points.push(new Date(t.completed_at));
+    if (t.status === "completed" && t.completed_at) addPoint(t.completed_at);
   });
 
   moodEntries.forEach((m) => {
-    if (m.context === "post_focus" && m.energy >= 4) points.push(new Date(m.occurred_at));
+    if (m.context === "post_focus" && m.energy >= 4) addPoint(m.occurred_at);
   });
 
   const periodCountMap: Record<Period, number> = { madrugada: 0, manhã: 0, tarde: 0, noite: 0 };
@@ -78,7 +89,7 @@ export function computeRoutineInsight(tasks: Task[], moodEntries: MoodEntry[]): 
   }));
 
   if (points.length < MIN_SAMPLE) {
-    return { ready: false, sampleSize: points.length, periodCounts };
+    return { ready: false, sampleSize: points.length, periodCounts, confidence: "insuficiente", minimumSample: MIN_SAMPLE };
   }
 
   const topPeriodEntry = [...periodCounts].sort((a, b) => b.count - a.count)[0];
@@ -93,12 +104,16 @@ export function computeRoutineInsight(tasks: Task[], moodEntries: MoodEntry[]): 
     }
   }
 
-  let insightText: string | undefined;
-  if (topPeriod) {
-    insightText = `Você costuma concluir mais tarefas e sessões de foco ${PERIOD_PHRASE[topPeriod]}`;
-    if (topWeekday) insightText += `, principalmente às ${topWeekday}`;
-    insightText += ". Considere agendar suas tarefas mais importantes nesse horário.";
+  const confidence = points.length >= 20 ? "moderada" : "inicial";
+  const dominantShare = (topPeriodEntry.count / points.length);
+  let insightText = "Sua atividade ficou distribuída ao longo do dia nos últimos 60 dias.";
+  let recommendation = "Experimente organizar uma tarefa importante no horário em que você se sente mais disposto.";
+  if (topPeriod && dominantShare >= 0.35) {
+    insightText = `Nos últimos 60 dias, você registrou mais conclusões e avaliações positivas de foco ${PERIOD_PHRASE[topPeriod]}`;
+    if (topWeekday) insightText += `, com destaque para ${topWeekday}`;
+    insightText += ".";
+    recommendation = `Considere experimentar uma tarefa prioritária ${PERIOD_PHRASE[topPeriod]} e observe se esse horário funciona para você.`;
   }
 
-  return { ready: true, sampleSize: points.length, periodCounts, topPeriod, topWeekday, insightText };
+  return { ready: true, sampleSize: points.length, periodCounts, topPeriod, topWeekday, insightText, recommendation, confidence, minimumSample: MIN_SAMPLE };
 }
