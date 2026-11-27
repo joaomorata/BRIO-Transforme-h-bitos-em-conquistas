@@ -28,11 +28,8 @@ export default function Ranking() {
     let cancelled = false;
 
     (async () => {
-      const { data, error: fetchError } = await supabase
-        .from("user_stats")
-        .select("user_id, display_name, avatar_color, avatar_url, total_xp, level, current_streak, last_active_date")
-        .order("total_xp", { ascending: false })
-        .limit(50);
+     const { data, error: fetchError } = await supabase
+    .rpc("brio_get_ranking");
 
       if (cancelled) return;
 

@@ -318,11 +318,15 @@ function payloadFor(task: Task) {
 async function drainQueue(
   userId: string
 ): Promise<boolean> {
+  // Cada conflito bloqueia somente sua própria tarefa nesta tentativa.
+  const blocked = new Set<string>();
+
   while (navigator.onLine) {
-    const operation = readTaskQueue(userId)[0];
+    const queue = readTaskQueue(userId);
+    const operation = queue.find((item) => !blocked.has(taskIdOf(item)));
 
     if (!operation) {
-      return true;
+      return queue.length === 0;
     }
 
     // Não descarta operações antigas sem
@@ -346,7 +350,8 @@ async function drainQueue(
         }
       );
 
-      return false;
+      blocked.add(taskIdOf(operation));
+      continue;
     }
 
     const action =
@@ -387,38 +392,6 @@ async function drainQueue(
 
     const result = data as ApplyResult | null;
 
-    // Resolve somente a exclusão antiga já
-    // verificada como ausente no Supabase.
-    if (
-      operation.type === "delete" &&
-      operation.taskId.startsWith("efbc954e-") &&
-      result?.status === "conflict" &&
-      result.reason === "missing_or_inaccessible"
-    ) {
-      const current = readTaskQueue(userId);
-
-      // Não remove uma operação que tenha sido
-      // modificada durante a sincronização.
-      if (
-        JSON.stringify(current[0]) !==
-        JSON.stringify(operation)
-      ) {
-        console.warn(
-          "[BRIO] A operação mudou durante a sincronização."
-        );
-        return false;
-      }
-
-      writeQueue(userId, current.slice(1));
-      clearConflict(userId, operation.taskId);
-
-      console.info(
-        "[BRIO] Exclusão antiga encerrada. Tarefa já ausente no Supabase."
-      );
-
-      continue;
-    }
-
     if (
       result?.status !== "applied" ||
       !Number.isInteger(result.revision)
@@ -445,17 +418,28 @@ async function drainQueue(
         "[BRIO] Conflito de tarefa; alteração local preservada."
       );
 
+      // Conflitos explícitos não impedem o envio de outras tarefas.
+      // Respostas inesperadas continuam interrompendo a tentativa.
+      if (result?.status === "conflict") {
+        blocked.add(taskIdOf(operation));
+        continue;
+      }
       return false;
     }
 
     const current = readTaskQueue(userId);
 
-    if (
-      JSON.stringify(current[0]) ===
-      JSON.stringify(operation)
-    ) {
-      // Operação confirmada pelo Supabase.
-      writeQueue(userId, current.slice(1));
+    const confirmed = current.find(
+      (item) => taskIdOf(item) === taskIdOf(operation)
+    );
+
+    if (!confirmed) {
+      // Outra sessão já retirou a operação; não remove nenhuma outra.
+    } else if (JSON.stringify(confirmed) === JSON.stringify(operation)) {
+      // A operação confirmada pode estar em qualquer posição da fila.
+      writeQueue(userId, current.filter(
+        (item) => taskIdOf(item) !== taskIdOf(operation)
+      ));
     } else {
       // Uma alteração mais recente chegou
       // durante a requisição ao servidor.
