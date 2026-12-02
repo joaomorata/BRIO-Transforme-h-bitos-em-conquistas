@@ -295,6 +295,7 @@ export function overlayPendingTasks(
 
 // Normaliza datas e horários antes de enviar
 // os dados das tarefas para o Supabase.
+
 function payloadFor(task: Task) {
   const { revision: _revision, ...fields } = task;
 
@@ -303,6 +304,15 @@ function payloadFor(task: Task) {
 
     due_date:
       fields.due_date?.trim() || null,
+
+    due_time:
+      fields.due_time?.trim() || null,
+
+    due_timezone:
+      fields.due_timezone?.trim() || null,
+
+    email_reminder_minutes:
+      fields.email_reminder_minutes ?? null,
 
     planned_date:
       fields.planned_date?.trim() || null,
@@ -314,6 +324,7 @@ function payloadFor(task: Task) {
       fields.completed_at?.trim() || null,
   };
 }
+
 
 async function drainQueue(
   userId: string

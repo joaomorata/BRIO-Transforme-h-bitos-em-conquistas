@@ -1,5 +1,19 @@
+
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LayoutDashboard, ListTodo, Trophy, Timer, User, Menu, X, Zap, LogOut, Shield, BookOpen, Crown, MessageSquare } from "lucide-react";
+import {
+  LayoutDashboard,
+  ListTodo,
+  Trophy,
+  Timer,
+  User,
+  Menu,
+  X,
+  LogOut,
+  Shield,
+  BookOpen,
+  Crown,
+  MessageSquare,
+} from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -21,32 +35,49 @@ interface SidebarProps {
   onMobileToggle: (open: boolean) => void;
 }
 
-export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
+export default function Sidebar({
+  mobileOpen,
+  onMobileToggle,
+}: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
 
-  // Espera o logout terminar antes de navegar: do contrário a rota "/" ainda
-  // via o usuário logado, mandava para /dashboard e o ProtectedRoute o jogava
-  // em /login em vez de mostrar a Landing.
+  // Aguarda o logout antes de voltar à página inicial.
   const handleLogout = async () => {
     await logout();
     navigate("/");
   };
 
-
   const sidebarContent = (
     <div className="flex flex-col h-full items-center py-4">
+
+      {/* LOGO OFICIAL DO BRIO */}
+
       <div className="mb-6 flex flex-col items-center">
-        <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center mb-1 shadow-[0_0_20px_hsl(250_85%_65%/0.4)]">
-          <Zap className="w-5 h-5 text-white" />
-        </div>
-        <span className="text-[10px] text-gray-400 font-bold tracking-widest uppercase">BRIO</span>
+        <Link
+          to="/dashboard"
+          onClick={() => onMobileToggle(false)}
+          title="BRIO — Dashboard"
+          aria-label="BRIO — Página inicial"
+          className="flex items-center justify-center rounded-xl overflow-hidden transition-all duration-200 hover:opacity-90"
+        >
+          <img
+            src="/brio-logo.jpeg"
+            alt="Logo oficial BRIO"
+            className="w-14 h-14 rounded-xl object-contain"
+          />
+        </Link>
       </div>
+
+      {/* MENU PRINCIPAL */}
 
       <nav className="flex-1 flex flex-col items-center gap-1 w-full px-2">
         {navItems.map((item) => {
-          const isActive = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
+          const isActive =
+            location.pathname === item.path ||
+            location.pathname.startsWith(`${item.path}/`);
+
           return (
             <Link
               key={item.path}
@@ -60,10 +91,15 @@ export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
               )}
             >
               <item.icon className="w-5 h-5" />
-              <span className="text-[10px] font-medium leading-none">{item.label}</span>
+
+              <span className="text-[10px] font-medium leading-none">
+                {item.label}
+              </span>
             </Link>
           );
         })}
+
+        {/* MENU ADMINISTRATIVO */}
 
         {user?.role === "admin" && (
           <Link
@@ -77,10 +113,15 @@ export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
             )}
           >
             <Shield className="w-5 h-5" />
-            <span className="text-[10px] font-medium leading-none">Admin</span>
+
+            <span className="text-[10px] font-medium leading-none">
+              Admin
+            </span>
           </Link>
         )}
       </nav>
+
+      {/* PERFIL E LOGOUT */}
 
       <div className="flex flex-col items-center gap-2 w-full px-2 mt-2">
         <Link
@@ -97,13 +138,18 @@ export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
             className="rounded-xl"
           />
         </Link>
+
         <button
+          type="button"
           onClick={handleLogout}
           title="Sair"
           className="flex flex-col items-center gap-1 px-2 py-2 rounded-xl w-full text-gray-500 hover:text-destructive hover:bg-destructive/10 transition-all duration-200"
         >
           <LogOut className="w-4 h-4" />
-          <span className="text-[10px] font-medium leading-none">Sair</span>
+
+          <span className="text-[10px] font-medium leading-none">
+            Sair
+          </span>
         </button>
       </div>
     </div>
@@ -111,16 +157,29 @@ export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
 
   return (
     <>
+      {/* SIDEBAR DESKTOP */}
+
       <aside className="hidden lg:flex w-16 bg-gray-900 flex-shrink-0 flex-col h-screen sticky top-0 border-r border-gray-800">
         {sidebarContent}
       </aside>
 
+      {/* BOTÃO MENU MOBILE */}
+
       <button
+        type="button"
         onClick={() => onMobileToggle(!mobileOpen)}
+        aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
+        aria-expanded={mobileOpen}
         className="lg:hidden fixed top-4 left-4 z-50 p-2 rounded-xl bg-gray-900 border border-gray-700"
       >
-        {mobileOpen ? <X className="w-5 h-5 text-white" /> : <Menu className="w-5 h-5 text-white" />}
+        {mobileOpen ? (
+          <X className="w-5 h-5 text-white" />
+        ) : (
+          <Menu className="w-5 h-5 text-white" />
+        )}
       </button>
+
+      {/* SIDEBAR MOBILE */}
 
       <AnimatePresence>
         {mobileOpen && (
@@ -132,11 +191,16 @@ export default function Sidebar({ mobileOpen, onMobileToggle }: SidebarProps) {
               className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
               onClick={() => onMobileToggle(false)}
             />
+
             <motion.aside
               initial={{ x: -80 }}
               animate={{ x: 0 }}
               exit={{ x: -80 }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              transition={{
+                type: "spring",
+                damping: 25,
+                stiffness: 300,
+              }}
               className="lg:hidden fixed left-0 top-0 bottom-0 z-40 w-16 bg-gray-900 flex flex-col overflow-y-auto border-r border-gray-800"
             >
               {sidebarContent}

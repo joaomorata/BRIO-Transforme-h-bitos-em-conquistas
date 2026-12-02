@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { useAuth } from "@/context/AuthContext";
 import { enqueueTask, flushTaskQueue, hasPendingTasks, overlayPendingTasks } from "@/lib/taskSyncQueue";
 
+
 export interface Task {
   id: string;
   title: string;
@@ -13,7 +14,12 @@ export interface Task {
   status: "pending" | "completed";
   xp_reward: number;
   pomodoros_target: number;
+
   due_date?: string;
+  due_time?: string | null;
+  due_timezone?: string | null;
+  email_reminder_minutes?: number | null;
+
   created_at: string;
   completed_at?: string;
   revision?: number;
@@ -23,14 +29,19 @@ export interface Task {
 
 // Converte campos de data vazios para NULL antes de enviar ao PostgreSQL.
 // Uma string vazia ("") não é aceita em colunas DATE ou TIMESTAMP.
+
 function taskForSupabase(task: Task, userId: string) {
   return {
     ...task,
     user_id: userId,
     due_date: task.due_date?.trim() || null,
+    due_time: task.due_time?.trim() || null,
+    due_timezone: task.due_timezone?.trim() || null,
+    email_reminder_minutes: task.email_reminder_minutes ?? null,
     completed_at: task.completed_at?.trim() || null,
   };
 }
+
 
 // XP fixo por tarefa concluída. O campo "XP Recompensa" foi removido do formulário.
 const TASK_XP_REWARD = 10;

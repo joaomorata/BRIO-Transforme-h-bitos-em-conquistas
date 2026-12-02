@@ -1,7 +1,14 @@
 
 import { useState, type FormEvent } from "react";
 import { motion } from "framer-motion";
-import { X, CalendarDays, Clock3 } from "lucide-react";
+import {
+  X,
+  CalendarDays,
+  Clock3,
+  BellRing,
+  CalendarClock,
+  Mail,
+} from "lucide-react";
 import type { Task } from "@/context/AppContext";
 
 interface TaskFormProps {
@@ -12,6 +19,14 @@ interface TaskFormProps {
   onCancel: () => void;
 }
 
+const REMINDER_OPTIONS = [
+  { value: 15, label: "15 minutos antes" },
+  { value: 30, label: "30 minutos antes" },
+  { value: 60, label: "1 hora antes" },
+  { value: 120, label: "2 horas antes" },
+  { value: 1440, label: "1 dia antes" },
+];
+
 export default function TaskForm({
   task,
   onSubmit,
@@ -20,24 +35,68 @@ export default function TaskForm({
   const [form, setForm] = useState({
     title: task?.title || "",
     description: task?.description || "",
-    category: task?.category || "study" as Task["category"],
-    priority: task?.priority || "medium" as Task["priority"],
+    category: task?.category || ("study" as Task["category"]),
+    priority: task?.priority || ("medium" as Task["priority"]),
     xp_reward: task?.xp_reward ?? 10,
     pomodoros_target: task?.pomodoros_target ?? 0,
+
     due_date: task?.due_date || "",
+    due_time: task?.due_time?.slice(0, 5) || "",
+    due_timezone:
+      task?.due_timezone ||
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+
+    email_reminder_minutes:
+      task?.email_reminder_minutes ?? null,
+
     planned_date: task?.planned_date || "",
-    planned_time: task?.planned_time || "",
+    planned_time: task?.planned_time?.slice(0, 5) || "",
   });
+
+  const [error, setError] = useState("");
+
+  const isCompleted = task?.status === "completed";
+
+  const hasDeadline = Boolean(
+    form.due_date && form.due_time
+  );
+
+  const reminderEnabled =
+    form.email_reminder_minutes !== null;
 
   const inputClass =
     "w-full bg-secondary/50 border border-border rounded-xl " +
     "px-3 py-2 text-sm text-foreground " +
     "focus:outline-none focus:ring-2 focus:ring-primary/50";
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (
+    e: FormEvent<HTMLFormElement>
+  ) => {
     e.preventDefault();
+    setError("");
 
-    if (!form.title.trim()) return;
+    if (!form.title.trim()) {
+      setError("Informe o título da tarefa.");
+      return;
+    }
+
+    if (reminderEnabled && !hasDeadline) {
+      setError(
+        "Informe a data e o horário de entrega para ativar o lembrete."
+      );
+      return;
+    }
+
+    if (
+      reminderEnabled &&
+      !REMINDER_OPTIONS.some(
+        (option) =>
+          option.value === form.email_reminder_minutes
+      )
+    ) {
+      setError("Selecione uma antecedência válida.");
+      return;
+    }
 
     onSubmit({
       title: form.title.trim(),
@@ -46,8 +105,24 @@ export default function TaskForm({
       priority: form.priority,
       xp_reward: form.xp_reward,
       pomodoros_target: form.pomodoros_target,
+
       due_date: form.due_date || undefined,
+
+      due_time: form.due_date
+        ? form.due_time || null
+        : null,
+
+      due_timezone: hasDeadline
+        ? form.due_timezone
+        : null,
+
+      email_reminder_minutes:
+        hasDeadline && !isCompleted
+          ? form.email_reminder_minutes
+          : null,
+
       planned_date: form.planned_date || null,
+
       planned_time: form.planned_date
         ? form.planned_time || null
         : null,
@@ -76,7 +151,11 @@ export default function TaskForm({
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-4"
+      >
+        {/* Título */}
         <div>
           <label
             htmlFor="task-title"
@@ -84,6 +163,7 @@ export default function TaskForm({
           >
             Título
           </label>
+
           <input
             id="task-title"
             type="text"
@@ -91,12 +171,16 @@ export default function TaskForm({
             placeholder="O que precisa fazer?"
             value={form.title}
             onChange={(e) =>
-              setForm({ ...form, title: e.target.value })
+              setForm({
+                ...form,
+                title: e.target.value,
+              })
             }
             className={inputClass}
           />
         </div>
 
+        {/* Descrição */}
         <div>
           <label
             htmlFor="task-description"
@@ -104,17 +188,22 @@ export default function TaskForm({
           >
             Descrição
           </label>
+
           <textarea
             id="task-description"
             placeholder="Detalhes opcionais..."
             value={form.description}
             onChange={(e) =>
-              setForm({ ...form, description: e.target.value })
+              setForm({
+                ...form,
+                description: e.target.value,
+              })
             }
             className={`${inputClass} h-20 resize-none`}
           />
         </div>
 
+        {/* Categoria e prioridade */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label
@@ -123,13 +212,15 @@ export default function TaskForm({
             >
               Categoria
             </label>
+
             <select
               id="task-category"
               value={form.category}
               onChange={(e) =>
                 setForm({
                   ...form,
-                  category: e.target.value as Task["category"],
+                  category:
+                    e.target.value as Task["category"],
                 })
               }
               className={inputClass}
@@ -148,13 +239,15 @@ export default function TaskForm({
             >
               Prioridade
             </label>
+
             <select
               id="task-priority"
               value={form.priority}
               onChange={(e) =>
                 setForm({
                   ...form,
-                  priority: e.target.value as Task["priority"],
+                  priority:
+                    e.target.value as Task["priority"],
                 })
               }
               className={inputClass}
@@ -166,12 +259,14 @@ export default function TaskForm({
           </div>
         </div>
 
+        {/* Planejamento */}
         <div className="border-t border-border pt-4 space-y-4">
           <div>
             <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <CalendarDays className="w-4 h-4 text-primary" />
               Planejamento da tarefa
             </h4>
+
             <p className="text-xs text-muted-foreground mt-1">
               Escolha quando pretende realizar esta atividade.
             </p>
@@ -185,6 +280,7 @@ export default function TaskForm({
               >
                 Dia planejado
               </label>
+
               <input
                 id="planned-date"
                 type="date"
@@ -210,6 +306,7 @@ export default function TaskForm({
                 <Clock3 className="w-3 h-3" />
                 Horário planejado
               </label>
+
               <input
                 id="planned-time"
                 type="time"
@@ -225,33 +322,194 @@ export default function TaskForm({
               />
             </div>
           </div>
-
-          <div>
-            <label
-              htmlFor="task-due-date"
-              className="text-xs text-muted-foreground block mb-1"
-            >
-              Data-limite (opcional)
-            </label>
-            <input
-              id="task-due-date"
-              type="date"
-              value={form.due_date}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  due_date: e.target.value,
-                })
-              }
-              className={inputClass}
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              É o prazo final da tarefa, não necessariamente
-              o dia em que você vai realizá-la.
-            </p>
-          </div>
         </div>
 
+        {/* Prazo de entrega */}
+        <div className="border-t border-border pt-4 space-y-3">
+          <div>
+            <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <CalendarClock className="w-4 h-4 text-primary" />
+              Prazo de entrega
+            </h4>
+
+            <p className="text-xs text-muted-foreground mt-1">
+              Defina a data e o horário limite da atividade.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="task-due-date"
+                className="text-xs text-muted-foreground block mb-1"
+              >
+                Data-limite (opcional)
+              </label>
+
+              <input
+                id="task-due-date"
+                type="date"
+                value={form.due_date}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    due_date: e.target.value,
+
+                    due_time: e.target.value
+                      ? form.due_time
+                      : "",
+
+                    email_reminder_minutes: e.target.value
+                      ? form.email_reminder_minutes
+                      : null,
+                  })
+                }
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="task-due-time"
+                className="text-xs text-muted-foreground block mb-1"
+              >
+                Horário limite
+              </label>
+
+              <input
+                id="task-due-time"
+                type="time"
+                value={form.due_time}
+                disabled={!form.due_date}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    due_time: e.target.value,
+
+                    email_reminder_minutes: e.target.value
+                      ? form.email_reminder_minutes
+                      : null,
+                  })
+                }
+                className={`${inputClass} disabled:opacity-50`}
+              />
+            </div>
+          </div>
+
+          {hasDeadline && (
+            <p className="text-[11px] text-muted-foreground">
+              Fuso horário: {form.due_timezone}
+            </p>
+          )}
+        </div>
+
+        {/* Notificações */}
+        <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-primary" />
+
+            <h4 className="text-sm font-semibold text-foreground">
+              Notificações por e-mail
+            </h4>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            Configure um lembrete para não esquecer o prazo
+            de entrega da tarefa.
+          </p>
+
+          <label className="flex items-center gap-3 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={reminderEnabled && !isCompleted}
+              disabled={!hasDeadline || isCompleted}
+              onChange={(e) => {
+                setError("");
+
+                setForm({
+                  ...form,
+                  email_reminder_minutes: e.target.checked
+                    ? 60
+                    : null,
+                });
+              }}
+              className="h-4 w-4 accent-primary disabled:opacity-50"
+            />
+
+            Receber lembrete por e-mail
+          </label>
+
+          {!hasDeadline && (
+            <p className="text-xs text-muted-foreground">
+              Informe a data e o horário de entrega para
+              habilitar os lembretes.
+            </p>
+          )}
+
+          {isCompleted && (
+            <p className="text-xs text-muted-foreground">
+              Tarefas concluídas não recebem lembretes.
+            </p>
+          )}
+
+          {reminderEnabled && hasDeadline && !isCompleted && (
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="reminder-minutes"
+                  className="text-xs text-muted-foreground block mb-1"
+                >
+                  Quando deseja receber o lembrete?
+                </label>
+
+                <select
+                  id="reminder-minutes"
+                  value={form.email_reminder_minutes ?? 60}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      email_reminder_minutes: Number(
+                        e.target.value
+                      ),
+                    })
+                  }
+                  className={inputClass}
+                >
+                  {REMINDER_OPTIONS.map((option) => (
+                    <option
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <Mail className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+
+                <p className="text-xs text-muted-foreground">
+                  O lembrete será enviado ao e-mail da
+                  sua conta quando o serviço de
+                  notificações estiver disponível.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Mensagem de erro */}
+        {error && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-500"
+          >
+            {error}
+          </div>
+        )}
+
+        {/* Ações */}
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"

@@ -1,6 +1,6 @@
 
 // BRIO - Service Worker
-const CACHE = "brio-shell-v2";
+const CACHE = "brio-shell-v4";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

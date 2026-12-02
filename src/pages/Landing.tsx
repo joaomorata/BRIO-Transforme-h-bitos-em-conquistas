@@ -54,12 +54,15 @@ const after = [
 
 function Logomark({ size = 32 }: { size?: number }) {
   return (
-    <div
-      className="rounded-lg bg-primary flex items-center justify-center shrink-0"
-      style={{ width: size, height: size }}
-    >
-      <Zap className="text-primary-foreground" style={{ width: size * 0.5, height: size * 0.5 }} fill="currentColor" />
-    </div>
+    <img
+      src="/brio-logo.jpeg"
+      alt="Logo BRIO"
+      className="rounded-lg object-contain shrink-0"
+      style={{
+        width: size,
+        height: size,
+      }}
+    />
   );
 }
 

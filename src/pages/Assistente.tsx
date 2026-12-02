@@ -1,6 +1,13 @@
+
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Send, Loader2, Sparkles, AlertCircle, GraduationCap } from "lucide-react";
+import {
+  Send,
+  Loader2,
+  Sparkles,
+  AlertCircle,
+  GraduationCap,
+} from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +26,6 @@ const SUGGESTIONS = [
   "Quais são as causas da Revolução Francesa?",
 ];
 
-// A IA às vezes responde com Markdown (**negrito**, # títulos). Como o chat mostra texto puro,
-// removemos essas marcações para não aparecerem os asteriscos na tela.
 function cleanMarkdown(text: string): string {
   return text
     .replace(/\*\*(.+?)\*\*/g, "$1")
@@ -37,71 +42,188 @@ export default function Assistente() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [remaining, setRemaining] = useState<number | null>(null);
+
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  // Carrega o histórico do aluno (RLS garante que só vem o dele).
+  // Carrega as mensagens mais recentes e consulta
+  // separadamente o consumo diário em UTC.
   useEffect(() => {
     let cancelled = false;
+
     (async () => {
-      const { data, error: loadError } = await supabase
-        .from("assistant_messages")
-        .select("id, role, content, created_at")
-        .order("created_at", { ascending: true })
-        .limit(200);
-      if (cancelled) return;
-      if (loadError) setError("Não foi possível carregar o histórico.");
-      else {
-        const rows = (data as ChatMessage[]) ?? [];
-        setMessages(rows);
+      try {
         const startOfDay = new Date();
-        startOfDay.setHours(0, 0, 0, 0);
-        const usedToday = rows.filter((m) => m.role === "user" && new Date(m.created_at) >= startOfDay).length;
-        setRemaining(Math.max(0, DAILY_LIMIT - usedToday));
+        startOfDay.setUTCHours(0, 0, 0, 0);
+
+        const [historyResult, usageResult] =
+          await Promise.all([
+            supabase
+              .from("assistant_messages")
+              .select("id, role, content, created_at")
+              .order("created_at", { ascending: false })
+              .limit(200),
+
+            supabase
+              .from("assistant_messages")
+              .select("id", {
+                count: "exact",
+                head: true,
+              })
+              .eq("role", "user")
+              .gte(
+                "created_at",
+                startOfDay.toISOString()
+              ),
+          ]);
+
+        if (cancelled) return;
+
+        if (historyResult.error) {
+          setError(
+            "Não foi possível carregar o histórico."
+          );
+        } else {
+          const rows =
+            (historyResult.data as ChatMessage[]) ?? [];
+
+          setMessages([...rows].reverse());
+        }
+
+        if (usageResult.error) {
+          setRemaining(null);
+        } else {
+          setRemaining(
+            Math.max(
+              0,
+              DAILY_LIMIT - (usageResult.count ?? 0)
+            )
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setError(
+            "Não foi possível carregar o assistente."
+          );
+          setRemaining(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingHistory(false);
+        }
       }
-      setLoadingHistory(false);
     })();
+
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    bottomRef.current?.scrollIntoView({
+      behavior: "smooth",
+    });
   }, [messages, sending]);
+
+  const limitReached =
+    remaining !== null && remaining <= 0;
+
+  const usedPct =
+    remaining === null
+      ? 0
+      : ((DAILY_LIMIT - remaining) / DAILY_LIMIT) * 100;
+
+  const isEmpty =
+    !loadingHistory && messages.length === 0;
 
   const send = async (override?: string) => {
     const text = (override ?? input).trim();
-    if (!text || sending) return;
+
+    if (
+      !text ||
+      sending ||
+      loadingHistory ||
+      limitReached
+    ) {
+      return;
+    }
+
     setSending(true);
     setError("");
     setInput("");
 
-    const { data, error: fnError } = await supabase.functions.invoke("assistente", {
-      body: { message: text },
-    });
+    try {
+      const { data, error: fnError } =
+        await supabase.functions.invoke("assistente", {
+          body: { message: text },
+        });
 
-    setSending(false);
+      let serverMsg = (
+        data as { error?: string } | null
+      )?.error;
 
-    // Erros HTTP da função chegam aqui com a mensagem no corpo.
-    const serverMsg = (data as { error?: string } | null)?.error;
-    if (fnError || serverMsg || !data?.reply) {
-      setError(serverMsg || "Não foi possível falar com o assistente. Verifique sua internet.");
+      // Recupera a mensagem de erro HTTP da Edge Function.
+      if (
+        fnError &&
+        fnError.context instanceof Response
+      ) {
+        try {
+          const body = await fnError.context
+            .clone()
+            .json();
+
+          if (typeof body?.error === "string") {
+            serverMsg = body.error;
+          }
+        } catch {
+          // Mantém a mensagem padrão caso não seja JSON.
+        }
+      }
+
+      if (fnError || serverMsg || !data?.reply) {
+        setError(
+          serverMsg ||
+            "Não foi possível falar com o assistente. Verifique sua internet."
+        );
+
+        setInput(text);
+        return;
+      }
+
+      const now = new Date().toISOString();
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `local-u-${now}`,
+          role: "user",
+          content: text,
+          created_at: now,
+        },
+        {
+          id: `local-a-${now}`,
+          role: "assistant",
+          content: data.reply as string,
+          created_at: now,
+        },
+      ]);
+
+      if (typeof data.remaining === "number") {
+        setRemaining(
+          Math.max(
+            0,
+            Math.min(DAILY_LIMIT, data.remaining)
+          )
+        );
+      }
+    } catch {
+      setError(
+        "Não foi possível falar com o assistente. Tente novamente."
+      );
       setInput(text);
-      return;
+    } finally {
+      setSending(false);
     }
-
-    const now = new Date().toISOString();
-    setMessages((prev) => [
-      ...prev,
-      { id: `local-u-${now}`, role: "user", content: text, created_at: now },
-      { id: `local-a-${now}`, role: "assistant", content: data.reply as string, created_at: now },
-    ]);
-    if (typeof data.remaining === "number") setRemaining(data.remaining);
   };
-
-  const limitReached = remaining !== null && remaining <= 0;
-  const usedPct = remaining === null ? 0 : ((DAILY_LIMIT - remaining) / DAILY_LIMIT) * 100;
-  const isEmpty = !loadingHistory && messages.length === 0;
 
   return (
     <div className="flex flex-col h-[calc(100dvh-7rem)] max-h-[900px] gap-3">
@@ -111,20 +233,35 @@ export default function Assistente() {
           <div className="w-10 h-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5 text-primary" />
           </div>
+
           <div className="min-w-0">
-            <h1 className="text-lg font-heading font-bold text-foreground leading-tight">Assistente de estudos</h1>
-            <p className="text-xs text-muted-foreground truncate">Tire dúvidas e organize seus estudos</p>
+            <h1 className="text-lg font-heading font-bold text-foreground leading-tight">
+              Assistente de estudos
+            </h1>
+
+            <p className="text-xs text-muted-foreground truncate">
+              Tire dúvidas e organize seus estudos
+            </p>
           </div>
         </div>
 
         {remaining !== null && (
           <div className="shrink-0 text-right">
             <p className="text-[11px] text-muted-foreground">
-              <span className="font-semibold text-foreground">{remaining}</span> de {DAILY_LIMIT} hoje
+              <span className="font-semibold text-foreground">
+                {remaining}
+              </span>{" "}
+              de {DAILY_LIMIT} hoje
             </p>
+
             <div className="mt-1 h-1 w-24 rounded-full bg-secondary overflow-hidden">
               <div
-                className={cn("h-full rounded-full transition-all", limitReached ? "bg-destructive" : "bg-primary")}
+                className={cn(
+                  "h-full rounded-full transition-all",
+                  limitReached
+                    ? "bg-destructive"
+                    : "bg-primary"
+                )}
                 style={{ width: `${usedPct}%` }}
               />
             </div>
@@ -145,10 +282,17 @@ export default function Assistente() {
             <div className="w-14 h-14 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center">
               <GraduationCap className="w-7 h-7 text-primary" />
             </div>
+
             <div>
-              <p className="text-sm font-semibold text-foreground">Como posso ajudar nos estudos?</p>
-              <p className="text-xs text-muted-foreground mt-1">Escolha uma sugestão ou escreva sua dúvida.</p>
+              <p className="text-sm font-semibold text-foreground">
+                Como posso ajudar nos estudos?
+              </p>
+
+              <p className="text-xs text-muted-foreground mt-1">
+                Escolha uma sugestão ou escreva sua dúvida.
+              </p>
             </div>
+
             <div className="flex flex-col gap-2 w-full max-w-sm">
               {SUGGESTIONS.map((s) => (
                 <button
@@ -169,13 +313,19 @@ export default function Assistente() {
             key={m.id}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            className={cn("flex gap-2.5", m.role === "user" ? "justify-end" : "justify-start")}
+            className={cn(
+              "flex gap-2.5",
+              m.role === "user"
+                ? "justify-end"
+                : "justify-start"
+            )}
           >
             {m.role === "assistant" && (
               <div className="w-7 h-7 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5">
                 <Sparkles className="w-3.5 h-3.5 text-primary" />
               </div>
             )}
+
             <div
               className={cn(
                 "max-w-[80%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed",
@@ -184,19 +334,25 @@ export default function Assistente() {
                   : "bg-secondary/50 border border-border text-foreground rounded-bl-md"
               )}
             >
-              {m.role === "assistant" ? cleanMarkdown(m.content) : m.content}
+              {m.role === "assistant"
+                ? cleanMarkdown(m.content)
+                : m.content}
             </div>
           </motion.div>
         ))}
 
         {sending && (
           <div className="flex gap-2.5 justify-start">
-            <div className="w-7 h-7 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
+            <div className="w-7 h-7 rounded-full bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0 mt-0.5">
               <Sparkles className="w-3.5 h-3.5 text-primary" />
             </div>
+
             <div className="bg-secondary/50 border border-border rounded-2xl rounded-bl-md px-4 py-2.5 flex items-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-primary" />
-              <span className="text-xs text-muted-foreground">Pensando...</span>
+
+              <span className="text-xs text-muted-foreground">
+                Pensando...
+              </span>
             </div>
           </div>
         )}
@@ -204,6 +360,7 @@ export default function Assistente() {
         <div ref={bottomRef} />
       </div>
 
+      {/* Mensagem de erro */}
       {error && (
         <div className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-xl p-3">
           <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
@@ -228,15 +385,29 @@ export default function Assistente() {
               send();
             }
           }}
-          disabled={sending || limitReached}
+          disabled={
+            sending || loadingHistory || limitReached
+          }
           maxLength={1000}
           rows={1}
-          placeholder={limitReached ? "Limite diário atingido. Volte amanhã." : "Escreva sua dúvida..."}
+          placeholder={
+            loadingHistory
+              ? "Carregando histórico..."
+              : limitReached
+                ? "Limite diário atingido. Volte amanhã."
+                : "Escreva sua dúvida..."
+          }
           className="flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-60 max-h-32"
         />
+
         <button
           type="submit"
-          disabled={sending || limitReached || !input.trim()}
+          disabled={
+            sending ||
+            loadingHistory ||
+            limitReached ||
+            !input.trim()
+          }
           className="h-10 w-10 shrink-0 flex items-center justify-center rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-white transition-colors"
           aria-label="Enviar"
         >
