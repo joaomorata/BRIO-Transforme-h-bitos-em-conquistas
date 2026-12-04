@@ -170,6 +170,9 @@ interface AppContextType {
   updateTask: (id: string, data: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   addPomodoro: () => void;
+  recordFocusProgress: (minutes: number, completed?: boolean) => void;
+  /** Minutos de foco de hoje neste aparelho. */
+  focusMinutesToday: number;
   /** Pomodoros concluídos HOJE neste aparelho (zera sozinho a cada dia). */
   pomodorosToday: number;
   logMood: (energy: MoodEntry["energy"], context: MoodEntry["context"]) => void;
@@ -184,22 +187,41 @@ function pomoTodayKey(userId: string | null) {
   return userId ? `brio_pomo_today_${userId}` : "brio_pomo_today_guest";
 }
 
-// Contagem de pomodoros do dia, guardada só neste aparelho. O banco só tem o
-// total de todos os tempos (user_stats), então as metas "de hoje" do Dashboard
-// precisam desse contador separado — senão a meta diária ficava cheia pra sempre.
-function readPomodorosToday(userId: string | null): number {
+// Contadores diários locais. Preserva o formato anterior (count) e
+// acrescenta os minutos efetivamente registrados (minutes).
+function readDailyFocus(userId: string | null) {
+  const today = format(new Date(), "yyyy-MM-dd");
+
   try {
     const raw = localStorage.getItem(pomoTodayKey(userId));
     if (raw) {
-      const parsed = JSON.parse(raw) as { date?: string; count?: number };
-      if (parsed.date === format(new Date(), "yyyy-MM-dd") && typeof parsed.count === "number") {
-        return parsed.count;
+      const parsed = JSON.parse(raw) as {
+        date?: string;
+        count?: number;
+        minutes?: number;
+      };
+
+      if (parsed.date === today) {
+        const count =
+          typeof parsed.count === "number" &&
+          Number.isSafeInteger(parsed.count)
+            ? Math.max(0, parsed.count)
+            : 0;
+
+        const minutes =
+          typeof parsed.minutes === "number" &&
+          Number.isSafeInteger(parsed.minutes)
+            ? Math.max(0, parsed.minutes)
+            : count * 25;
+
+        return { date: today, count, minutes };
       }
     }
   } catch {
-    // cache corrompido: começa do zero
+    // Ignora armazenamento inválido.
   }
-  return 0;
+
+  return { date: today, count: 0, minutes: 0 };
 }
 
 function statsKey(userId: string | null) {
@@ -340,9 +362,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const userId = user?.id ?? null;
 
   const [stats, setStats] = useState<UserStats>(() => readLocalStats(userId));
-  const [pomodorosToday, setPomodorosToday] = useState<number>(() => readPomodorosToday(userId));
+  const [dailyFocus, setDailyFocus] = useState(
+    () => readDailyFocus(userId)
+  );
+  const pomodorosToday = dailyFocus.count;
+  const focusMinutesToday = dailyFocus.minutes;
+
+  const [focusSyncRequest, setFocusSyncRequest] =
+    useState<{ userId: string } | null>(null);
+  const lastFocusSyncRef =
+    useRef<{ userId: string } | null>(null);
+
   useEffect(() => {
-    setPomodorosToday(readPomodorosToday(userId));
+    const refresh = () => {
+      const next = readDailyFocus(userId);
+      setDailyFocus((prev) =>
+        prev.date === next.date &&
+        prev.count === next.count &&
+        prev.minutes === next.minutes
+          ? prev
+          : next
+      );
+    };
+
+    refresh();
+    const interval = window.setInterval(refresh, 30000);
+    return () => window.clearInterval(interval);
   }, [userId]);
   const [tasks, setTasks] = useState<Task[]>(() => readLocalTasks(userId));
   const [moodEntries, setMoodEntries] = useState<MoodEntry[]>(() => readLocalMood(userId));
@@ -700,7 +745,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         { onConflict: "user_id" }
       )
       .then(({ error }) => {
-        if (!error) bumpPending(uid, -1);
+        if (error) {
+          console.error("[BRIO] Falha ao sincronizar estatísticas:", error.message);
+        } else {
+          bumpPending(uid, -1);
+        }
+        if (userIdRef.current !== uid) return;
         setSyncStatus(error || readPending(uid) > 0 || hasPendingTasks(uid) ? "offline" : "synced");
       });
   }, [user]);
@@ -969,29 +1019,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushExamPlanDelete]
   );
 
-  const addPomodoro = useCallback(() => {
-    const uid = userIdRef.current;
-    const todayCount = readPomodorosToday(uid) + 1;
-    try {
-      localStorage.setItem(
-        pomoTodayKey(uid),
-        JSON.stringify({ date: format(new Date(), "yyyy-MM-dd"), count: todayCount })
-      );
-    } catch {
-      // sem localStorage: segue só em memória
-    }
-    setPomodorosToday(todayCount);
-    setStats((prev) => {
-      const withPomo = {
-        ...prev,
-        pomodoros_completed: prev.pomodoros_completed + 1,
-        total_focus_minutes: prev.total_focus_minutes + 25,
+  // Registra minutos independentemente da recompensa por conclusão.
+  const recordFocusProgress = useCallback(
+    (minutes: number, completed = false) => {
+      const uid = userIdRef.current;
+      if (!uid || stateOwnerRef.current !== uid) return;
+
+      if (!Number.isSafeInteger(minutes) || minutes < 0) return;
+      if (minutes === 0 && !completed) return;
+
+      const previous = readDailyFocus(uid);
+      const nextDaily = {
+        date: format(new Date(), "yyyy-MM-dd"),
+        count: previous.count + (completed ? 1 : 0),
+        minutes: previous.minutes + minutes,
       };
-      const next = applyXP(withPomo, 15);
-      pushStats(next);
-      return next;
-    });
-  }, [applyXP, pushStats]);
+
+      try {
+        localStorage.setItem(
+          pomoTodayKey(uid),
+          JSON.stringify(nextDaily)
+        );
+      } catch (error) {
+        console.warn("[BRIO] Falha ao salvar foco diário:", error);
+      }
+
+      setDailyFocus(nextDaily);
+
+      setStats((prev) => {
+        const next: UserStats = {
+          ...prev,
+          total_focus_minutes: (prev.total_focus_minutes ?? 0) + minutes,
+          pomodoros_completed:
+            (prev.pomodoros_completed ?? 0) + (completed ? 1 : 0),
+        };
+
+        return completed ? applyXP(next, 15) : next;
+      });
+
+      setFocusSyncRequest({ userId: uid });
+    },
+    [applyXP]
+  );
+
+  // Compatibilidade com o FocusContext atual.
+  // Quando o temporizador registrar minutos parciais, deverá chamar
+  // recordFocusProgress diretamente, sem adicionar 25 minutos de novo.
+  const addPomodoro = useCallback(() => {
+    recordFocusProgress(25, true);
+  }, [recordFocusProgress]);
+
+  // Sincroniza depois da atualização de estado, fora do updater do React.
+  useEffect(() => {
+    if (
+      !focusSyncRequest ||
+      focusSyncRequest.userId !== userId ||
+      stateOwnerRef.current !== userId ||
+      lastFocusSyncRef.current === focusSyncRequest
+    ) {
+      return;
+    }
+
+    lastFocusSyncRef.current = focusSyncRequest;
+    pushStats(stats);
+  }, [focusSyncRequest, userId, stats, pushStats]);
 
   // O streak só é recalculado quando o usuário ganha XP, então depois de dias sem
   // atividade o valor salvo continuava (ex: "5 dias seguidos" mesmo parado há uma
@@ -1019,7 +1110,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateTask,
         deleteTask,
         addPomodoro,
+        recordFocusProgress,
         pomodorosToday,
+        focusMinutesToday,
         logMood,
         logQuizResult,
         addExamPlan,

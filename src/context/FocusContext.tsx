@@ -1,23 +1,52 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
+
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
+
 import { useAuth } from "@/context/AuthContext";
 import { useApp } from "@/context/AppContext";
 
+// ========================================
+// CONFIGURAÇÕES DO POMODORO
+// ========================================
+
 export const FOCUS_MODES = {
-  focus: { label: "Foco", duration: 25 * 60 },
-  shortBreak: { label: "Pausa Curta", duration: 5 * 60 },
-  longBreak: { label: "Pausa Longa", duration: 15 * 60 },
+  focus: {
+    label: "Foco",
+    duration: 25 * 60,
+  },
+
+  shortBreak: {
+    label: "Pausa Curta",
+    duration: 5 * 60,
+  },
+
+  longBreak: {
+    label: "Pausa Longa",
+    duration: 15 * 60,
+  },
 } as const;
 
 export type FocusModeKey = keyof typeof FOCUS_MODES;
 
+// ========================================
+// INTERFACES
+// ========================================
+
 interface FocusSession {
   mode: FocusModeKey;
-  // Quanto faltava quando essa "corrida" começou (ao dar play ou resumir).
   remainingAtStart: number;
-  // Quando essa corrida começou, em epoch ms. Só importa enquanto isRunning.
   startedAt: number;
   isRunning: boolean;
   pomodoroCount: number;
+
+  // Minutos desta sessão que já foram registrados.
+  creditedMinutes: number;
 }
 
 interface FocusContextType {
@@ -26,125 +55,540 @@ interface FocusContextType {
   isRunning: boolean;
   pomodoroCount: number;
   hasActiveSession: boolean;
+
   start: () => void;
   pause: () => void;
   resume: () => void;
   reset: () => void;
   switchMode: (mode: FocusModeKey) => void;
+
   justCompletedFocus: boolean;
   dismissCompletion: () => void;
 }
 
-const FocusContext = createContext<FocusContextType | null>(null);
+const FocusContext =
+  createContext<FocusContextType | null>(null);
+
+// ========================================
+// ARMAZENAMENTO LOCAL
+// ========================================
 
 function sessionKey(userId: string | null) {
-  return userId ? `brio_focus_session_${userId}` : "brio_focus_session_guest";
+  return userId
+    ? `brio_focus_session_${userId}`
+    : "brio_focus_session_guest";
 }
 
-function readSession(userId: string | null): FocusSession {
+function createSession(): FocusSession {
+  return {
+    mode: "focus",
+    remainingAtStart: FOCUS_MODES.focus.duration,
+    startedAt: Date.now(),
+    isRunning: false,
+    pomodoroCount: 0,
+    creditedMinutes: 0,
+  };
+}
+
+function readSession(
+  userId: string | null
+): FocusSession {
   try {
-    const raw = localStorage.getItem(sessionKey(userId));
-    if (raw) return JSON.parse(raw);
+    const raw = localStorage.getItem(
+      sessionKey(userId)
+    );
+
+    if (!raw) {
+      return createSession();
+    }
+
+    const saved = JSON.parse(raw);
+
+    if (
+      saved.mode !== "focus" &&
+      saved.mode !== "shortBreak" &&
+      saved.mode !== "longBreak"
+    ) {
+      return createSession();
+    }
+
+    const mode: FocusModeKey = saved.mode;
+    const duration = FOCUS_MODES[mode].duration;
+
+    if (
+      !Number.isFinite(saved.remainingAtStart) ||
+      !Number.isFinite(saved.startedAt)
+    ) {
+      return createSession();
+    }
+
+    return {
+      mode,
+
+      remainingAtStart: Math.max(
+        0,
+        Math.min(
+          duration,
+          Math.floor(saved.remainingAtStart)
+        )
+      ),
+
+      startedAt: saved.startedAt,
+
+      isRunning: saved.isRunning === true,
+
+      pomodoroCount:
+        Number.isSafeInteger(saved.pomodoroCount)
+          ? Math.max(0, saved.pomodoroCount)
+          : 0,
+
+      creditedMinutes:
+        mode === "focus" &&
+        Number.isSafeInteger(saved.creditedMinutes)
+          ? Math.max(
+              0,
+              Math.min(25, saved.creditedMinutes)
+            )
+          : 0,
+    };
   } catch {
-    // ignora cache corrompido
+    return createSession();
   }
-  return { mode: "focus", remainingAtStart: FOCUS_MODES.focus.duration, startedAt: Date.now(), isRunning: false, pomodoroCount: 0 };
 }
 
-export function FocusProvider({ children }: { children: React.ReactNode }) {
+function saveSession(
+  userId: string | null,
+  session: FocusSession
+) {
+  try {
+    localStorage.setItem(
+      sessionKey(userId),
+      JSON.stringify(session)
+    );
+  } catch (error) {
+    console.warn(
+      "[BRIO] Falha ao salvar sessão de foco:",
+      error
+    );
+  }
+}
+
+// ========================================
+// CÁLCULO DO TEMPO RESTANTE
+// ========================================
+
+function getRemainingTime(
+  session: FocusSession,
+  now: number
+): number {
+  if (!session.isRunning) {
+    return session.remainingAtStart;
+  }
+
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor(
+      (now - session.startedAt) / 1000
+    )
+  );
+
+  return Math.max(
+    0,
+    session.remainingAtStart - elapsedSeconds
+  );
+}
+
+// ========================================
+// PROVIDER POR CONTA
+// ========================================
+
+export function FocusProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const { user } = useAuth();
-  const { addPomodoro } = useApp();
   const userId = user?.id ?? null;
 
-  const [session, setSession] = useState<FocusSession>(() => readSession(userId));
-  const [now, setNow] = useState(() => Date.now());
-  const [justCompletedFocus, setJustCompletedFocus] = useState(false);
+  return (
+    <FocusSessionProvider
+      key={userId ?? "guest"}
+      userId={userId}
+    >
+      {children}
+    </FocusSessionProvider>
+  );
+}
 
-  // Troca de conta no mesmo navegador: recarrega a sessão certa.
-  useEffect(() => {
-    setSession(readSession(userId));
-  }, [userId]);
+// ========================================
+// CONTROLE PRINCIPAL DO TEMPORIZADOR
+// ========================================
 
-  // Persiste a cada mudança — é isso que sobrevive a um F5 ou troca de página.
+function FocusSessionProvider({
+  children,
+  userId,
+}: {
+  children: React.ReactNode;
+  userId: string | null;
+}) {
+  const { recordFocusProgress } = useApp();
+
+  const [session, setSession] =
+    useState<FocusSession>(
+      () => readSession(userId)
+    );
+
+  const sessionRef = useRef(session);
+
+  const [now, setNow] = useState(
+    () => Date.now()
+  );
+
+  const [
+    justCompletedFocus,
+    setJustCompletedFocus,
+  ] = useState(false);
+
+  // Atualiza a sessão e seu armazenamento.
+  const commitSession = useCallback(
+    (next: FocusSession) => {
+      sessionRef.current = next;
+
+      saveSession(userId, next);
+
+      setSession(next);
+    },
+    [userId]
+  );
+
+  // ========================================
+  // CONTABILIZAÇÃO DOS MINUTOS
+  // ========================================
+
+  const advanceSession = useCallback(
+    (timestamp: number): FocusSession => {
+      const current = sessionRef.current;
+
+      setNow(timestamp);
+
+      if (!current.isRunning) {
+        return current;
+      }
+
+      const remaining = getRemainingTime(
+        current,
+        timestamp
+      );
+
+      // Pausas não geram minutos de foco.
+      if (current.mode !== "focus") {
+        if (remaining === 0) {
+          const next: FocusSession = {
+            mode: "focus",
+
+            remainingAtStart:
+              FOCUS_MODES.focus.duration,
+
+            startedAt: timestamp,
+
+            isRunning: false,
+
+            pomodoroCount:
+              current.pomodoroCount,
+
+            creditedMinutes: 0,
+          };
+
+          commitSession(next);
+
+          return next;
+        }
+
+        return current;
+      }
+
+      // Tempo efetivamente estudado na sessão.
+      const elapsedMinutes = Math.min(
+        25,
+        Math.floor(
+          (
+            FOCUS_MODES.focus.duration -
+            remaining
+          ) / 60
+        )
+      );
+
+      // Registra somente os minutos novos.
+      const newMinutes = Math.max(
+        0,
+        elapsedMinutes -
+          current.creditedMinutes
+      );
+
+      // ========================================
+      // CONCLUSÃO DA SESSÃO DE FOCO
+      // ========================================
+
+      if (remaining === 0) {
+        const newCount =
+          current.pomodoroCount + 1;
+
+        const nextMode: FocusModeKey =
+          newCount % 4 === 0
+            ? "longBreak"
+            : "shortBreak";
+
+        const next: FocusSession = {
+          mode: nextMode,
+
+          remainingAtStart:
+            FOCUS_MODES[nextMode].duration,
+
+          startedAt: timestamp,
+
+          isRunning: false,
+
+          pomodoroCount: newCount,
+
+          creditedMinutes: 0,
+        };
+
+        // Finaliza antes de disparar a recompensa
+        // para impedir repetição no mesmo timer.
+        commitSession(next);
+
+        if (userId) {
+          // Registra apenas os minutos restantes
+          // e concede a recompensa de conclusão.
+          recordFocusProgress(
+            newMinutes,
+            true
+          );
+        }
+
+        setJustCompletedFocus(true);
+
+        return next;
+      }
+
+      // ========================================
+      // PROGRESSO DURANTE A SESSÃO
+      // ========================================
+
+      if (newMinutes > 0 && userId) {
+        const next: FocusSession = {
+          ...current,
+
+          creditedMinutes:
+            current.creditedMinutes +
+            newMinutes,
+        };
+
+        commitSession(next);
+
+        // Não concede XP nesta etapa.
+        recordFocusProgress(
+          newMinutes,
+          false
+        );
+
+        return next;
+      }
+
+      return current;
+    },
+    [
+      userId,
+      commitSession,
+      recordFocusProgress,
+    ]
+  );
+
+  // ========================================
+  // ATUALIZAÇÃO DO TEMPORIZADOR
+  // ========================================
+
   useEffect(() => {
-    try {
-      localStorage.setItem(sessionKey(userId), JSON.stringify(session));
-    } catch {
-      // localStorage indisponível: segue só em memória
+    if (!session.isRunning) {
+      return;
     }
-  }, [session, userId]);
 
-  // Só gasta CPU recalculando a cada segundo enquanto o timer está rodando —
-  // parado, não tem motivo pra re-render nenhum.
-  useEffect(() => {
-    if (!session.isRunning) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [session.isRunning]);
+    const tick = () => {
+      advanceSession(Date.now());
+    };
 
-  const timeLeft = session.isRunning
-    ? Math.max(0, session.remainingAtStart - Math.floor((now - session.startedAt) / 1000))
-    : session.remainingAtStart;
+    const interval = window.setInterval(
+      tick,
+      1000
+    );
 
-  // Guarda contra disparar a conclusão mais de uma vez pro mesmo término.
-  const handledEndRef = useRef(false);
+    // Atualiza ao retornar para a aba.
+    document.addEventListener(
+      "visibilitychange",
+      tick
+    );
 
-  const switchMode = useCallback((mode: FocusModeKey) => {
-    handledEndRef.current = false;
-    setSession((prev) => ({ ...prev, mode, remainingAtStart: FOCUS_MODES[mode].duration, startedAt: Date.now(), isRunning: false }));
-  }, []);
+    window.addEventListener(
+      "focus",
+      tick
+    );
 
-  // `now` só atualiza enquanto o timer roda; ao dar play/resume ele ainda guarda
-  // o valor antigo da última vez (negativo contra o novo startedAt), o que fazia
-  // o relógio mostrar tempo a MAIS (ex: 30:00) por até 1s antes do primeiro tick.
-  // Por isso sincronizamos `now` com o mesmo instante usado em startedAt.
+    return () => {
+      window.clearInterval(interval);
+
+      document.removeEventListener(
+        "visibilitychange",
+        tick
+      );
+
+      window.removeEventListener(
+        "focus",
+        tick
+      );
+    };
+  }, [
+    session.isRunning,
+    advanceSession,
+  ]);
+
+  // ========================================
+  // INICIAR / RETOMAR
+  // ========================================
+
   const start = useCallback(() => {
-    handledEndRef.current = false;
-    const t = Date.now();
-    setNow(t);
-    setSession((prev) => ({ ...prev, startedAt: t, isRunning: true }));
-  }, []);
+    if (!userId) {
+      return;
+    }
+
+    const current = sessionRef.current;
+
+    if (current.isRunning) {
+      return;
+    }
+
+    const timestamp = Date.now();
+
+    setNow(timestamp);
+
+    commitSession({
+      ...current,
+      startedAt: timestamp,
+      isRunning: true,
+    });
+  }, [userId, commitSession]);
+
+  const resume = start;
+
+  // ========================================
+  // PAUSAR
+  // ========================================
 
   const pause = useCallback(() => {
-    setSession((prev) => {
-      if (!prev.isRunning) return prev;
-      const frozen = Math.max(0, prev.remainingAtStart - Math.floor((Date.now() - prev.startedAt) / 1000));
-      return { ...prev, remainingAtStart: frozen, isRunning: false };
-    });
-  }, []);
+    const timestamp = Date.now();
 
-  const resume = useCallback(() => {
-    handledEndRef.current = false;
-    const t = Date.now();
-    setNow(t);
-    setSession((prev) => ({ ...prev, startedAt: t, isRunning: true }));
-  }, []);
+    // Registra os minutos completos antes
+    // de interromper a sessão.
+    const current =
+      advanceSession(timestamp);
+
+    if (!current.isRunning) {
+      return;
+    }
+
+    const remaining = getRemainingTime(
+      current,
+      timestamp
+    );
+
+    commitSession({
+      ...current,
+
+      remainingAtStart: remaining,
+
+      startedAt: timestamp,
+
+      isRunning: false,
+    });
+  }, [advanceSession, commitSession]);
+
+  // ========================================
+  // REINICIAR
+  // ========================================
 
   const reset = useCallback(() => {
-    handledEndRef.current = false;
-    setSession((prev) => ({ ...prev, remainingAtStart: FOCUS_MODES[prev.mode].duration, isRunning: false }));
-  }, []);
+    const timestamp = Date.now();
 
-  // Dispara quando o tempo zera — funciona em qualquer página, mesmo que o
-  // usuário tenha saído da tela de Foco (ou até recarregado) nesse meio tempo.
-  useEffect(() => {
-    if (!session.isRunning || timeLeft > 0 || handledEndRef.current) return;
-    handledEndRef.current = true;
+    // Preserva os minutos já estudados.
+    const current =
+      advanceSession(timestamp);
 
-    if (session.mode === "focus") {
-      const newCount = session.pomodoroCount + 1;
-      addPomodoro();
-      setJustCompletedFocus(true);
-      const nextMode: FocusModeKey = newCount % 4 === 0 ? "longBreak" : "shortBreak";
-      setSession({ mode: nextMode, remainingAtStart: FOCUS_MODES[nextMode].duration, startedAt: Date.now(), isRunning: false, pomodoroCount: newCount });
-    } else {
-      setSession((prev) => ({ ...prev, mode: "focus", remainingAtStart: FOCUS_MODES.focus.duration, startedAt: Date.now(), isRunning: false }));
-    }
-  }, [timeLeft, session.isRunning, session.mode, session.pomodoroCount, addPomodoro]);
+    commitSession({
+      ...current,
 
-  const dismissCompletion = useCallback(() => setJustCompletedFocus(false), []);
+      remainingAtStart:
+        FOCUS_MODES[current.mode].duration,
 
-  const hasActiveSession = session.isRunning || session.remainingAtStart < FOCUS_MODES[session.mode].duration;
+      startedAt: timestamp,
+
+      isRunning: false,
+
+      creditedMinutes: 0,
+    });
+  }, [advanceSession, commitSession]);
+
+  // ========================================
+  // ALTERAR MODO
+  // ========================================
+
+  const switchMode = useCallback(
+    (mode: FocusModeKey) => {
+      const timestamp = Date.now();
+
+      const current =
+        advanceSession(timestamp);
+
+      commitSession({
+        ...current,
+
+        mode,
+
+        remainingAtStart:
+          FOCUS_MODES[mode].duration,
+
+        startedAt: timestamp,
+
+        isRunning: false,
+
+        creditedMinutes: 0,
+      });
+    },
+    [advanceSession, commitSession]
+  );
+
+  // ========================================
+  // ESTADOS DE EXIBIÇÃO
+  // ========================================
+
+  const timeLeft = getRemainingTime(
+    session,
+    now
+  );
+
+  const hasActiveSession =
+    session.isRunning ||
+    session.remainingAtStart <
+      FOCUS_MODES[session.mode].duration;
+
+  const dismissCompletion = useCallback(
+    () => {
+      setJustCompletedFocus(false);
+    },
+    []
+  );
+
+  // ========================================
+  // CONTEXTO
+  // ========================================
 
   return (
     <FocusContext.Provider
@@ -152,13 +596,18 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
         mode: session.mode,
         timeLeft,
         isRunning: session.isRunning,
-        pomodoroCount: session.pomodoroCount,
+
+        pomodoroCount:
+          session.pomodoroCount,
+
         hasActiveSession,
+
         start,
         pause,
         resume,
         reset,
         switchMode,
+
         justCompletedFocus,
         dismissCompletion,
       }}
@@ -168,8 +617,18 @@ export function FocusProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+// ========================================
+// HOOK
+// ========================================
+
 export function useFocus() {
-  const ctx = useContext(FocusContext);
-  if (!ctx) throw new Error("useFocus must be used within FocusProvider");
-  return ctx;
+  const context = useContext(FocusContext);
+
+  if (!context) {
+    throw new Error(
+      "useFocus must be used within FocusProvider"
+    );
+  }
+
+  return context;
 }

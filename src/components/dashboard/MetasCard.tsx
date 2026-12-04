@@ -14,8 +14,7 @@ export default function MetasCard({ stats, tasks }: MetasCardProps) {
   const total = tasks.length;
   // Metas de "hoje" usam o contador diário — os totais de toda a vida
   // (stats.pomodoros_completed / total_focus_minutes) deixavam a meta cheia pra sempre.
-  const { pomodorosToday } = useApp();
-  const focusMinutesToday = pomodorosToday * 25;
+  const { pomodorosToday, focusMinutesToday } = useApp();
   const focusHours = Math.floor(focusMinutesToday / 60);
   const focusMins = focusMinutesToday % 60;
 
