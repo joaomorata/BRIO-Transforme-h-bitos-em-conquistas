@@ -1,9 +1,13 @@
-import { useState } from "react";
-import { motion } from "framer-motion";
-import { CheckCircle2, Circle, ListTodo, Plus } from "lucide-react";
+
+import {
+  Circle,
+  ListTodo,
+  CheckCircle2,
+  ChevronRight,
+} from "lucide-react";
+
 import { Link } from "react-router-dom";
-import { isToday, format } from "date-fns";
-import { cn } from "@/lib/utils";
+import { format } from "date-fns";
 import { useApp } from "@/context/AppContext";
 import type { Task } from "@/context/AppContext";
 
@@ -11,136 +15,113 @@ interface TarefasDoDiaProps {
   tasks: Task[];
 }
 
-export default function TarefasDoDia({ tasks }: TarefasDoDiaProps) {
-  const { addTask } = useApp();
-  const [quickTitle, setQuickTitle] = useState("");
+export default function TarefasDoDia({
+  tasks,
+}: TarefasDoDiaProps) {
+  const { completeTask } = useApp();
 
   const today = format(new Date(), "yyyy-MM-dd");
 
-  // Exibe tarefas pendentes, atrasadas ou sem agendamento.
-  // Tarefas planejadas para dias futuros não aparecem.
-  const pendingTasks = tasks.filter((t) => {
-    if (t.status === "completed") return false;
-
-    if (t.planned_date && t.planned_date > today) {
+  const pendingTasks = tasks.filter((task) => {
+    if (task.status === "completed") {
       return false;
     }
 
-    return true;
+    const overdue =
+      task.due_date && task.due_date < today;
+
+    return (
+      overdue ||
+      !task.planned_date ||
+      task.planned_date <= today
+    );
   });
 
-  // Exibe somente tarefas concluídas hoje.
-  const doneToday = tasks.filter(
-    (t) =>
-      t.status === "completed" &&
-      t.completed_at &&
-      isToday(new Date(t.completed_at))
-  );
-
-  // Prioriza tarefas pendentes e limita a lista a 6 itens.
-  const todayTasks = [...pendingTasks, ...doneToday].slice(0, 6);
-
-  const handleQuickAdd = () => {
-    const title = quickTitle.trim();
-
-    if (!title) return;
-
-    addTask({
-      title,
-      category: "personal",
-      priority: "medium",
-      xp_reward: 10,
-      pomodoros_target: 1,
-    });
-
-    setQuickTitle("");
-  };
+  const visibleTasks = pendingTasks.slice(0, 5);
 
   return (
-    <div className="bg-card border border-border rounded-2xl p-5 flex flex-col">
-      <div className="flex items-center gap-2 mb-4">
-        <ListTodo className="w-4 h-4 text-muted-foreground" />
+    <section className="min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
 
-        <span className="text-sm font-semibold text-foreground">
-          Tarefas do dia
+      <div className="flex items-center justify-between gap-3 mb-4">
+
+        <div className="flex items-center gap-2">
+          <ListTodo className="w-4 h-4 text-primary shrink-0" />
+
+          <h2 className="text-sm font-semibold text-foreground">
+            Tarefas pendentes
+          </h2>
+        </div>
+
+        <span className="text-xs text-muted-foreground">
+          {pendingTasks.length}
         </span>
+
       </div>
 
-      <div className="space-y-2">
-        {todayTasks.length === 0 && (
-          <div className="flex flex-col items-center justify-center py-6 text-center">
-            <p className="text-sm text-muted-foreground">
-              Nenhuma tarefa ainda.
-            </p>
-          </div>
-        )}
+      {pendingTasks.length === 0 ? (
+        <div className="flex flex-col items-center text-center py-6 gap-2">
 
-        {todayTasks.map((task, i) => {
-          const done = task.status === "completed";
+          <CheckCircle2 className="w-7 h-7 text-emerald-500" />
 
-          return (
-            <motion.div
+          <p className="text-sm font-medium text-foreground">
+            Tudo em dia!
+          </p>
+
+          <p className="text-xs text-muted-foreground">
+            Nenhuma tarefa pendente para hoje.
+          </p>
+
+        </div>
+      ) : (
+        <div className="space-y-2">
+
+          {visibleTasks.map((task) => (
+            <div
               key={task.id}
-              initial={{ opacity: 0, x: -8 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.05 }}
-              className={cn(
-                "flex items-center gap-2.5 p-2.5 rounded-xl border transition-colors",
-                done
-                  ? "bg-accent/5 border-accent/20"
-                  : "bg-secondary/30 border-border hover:bg-secondary/50"
-              )}
+              className="flex items-center gap-2 rounded-lg border border-border bg-secondary/20 p-2"
             >
-              {done ? (
-                <CheckCircle2 className="w-4 h-4 text-accent flex-shrink-0" />
-              ) : (
-                <Circle className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              )}
 
-              <span
-                className={cn(
-                  "text-sm flex-1 truncate",
-                  done && "line-through text-muted-foreground"
-                )}
+              <button
+                type="button"
+                onClick={() => completeTask(task.id)}
+                aria-label={`Concluir ${task.title}`}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary"
               >
-                {task.title}
-              </span>
-            </motion.div>
-          );
-        })}
-      </div>
+                <Circle className="w-5 h-5" />
+              </button>
 
-      <div className="mt-3 flex items-center gap-2">
-        <input
-          type="text"
-          value={quickTitle}
-          onChange={(e) => setQuickTitle(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              handleQuickAdd();
-            }
-          }}
-          placeholder="Adicionar tarefa rápida..."
-          className="flex-1 h-9 rounded-lg border border-input bg-background px-3 text-xs text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-        />
+              <div className="flex-1 min-w-0">
 
-        <button
-          type="button"
-          onClick={handleQuickAdd}
-          disabled={!quickTitle.trim()}
-          className="h-9 w-9 flex items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-40 disabled:cursor-not-allowed hover:bg-primary/90 transition-colors shrink-0"
-          aria-label="Adicionar tarefa"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-      </div>
+                <p className="text-sm font-medium text-foreground break-words">
+                  {task.title}
+                </p>
+
+                {task.due_date &&
+                  task.due_date < today && (
+                    <p className="text-xs text-destructive mt-1">
+                      Prazo atrasado
+                    </p>
+                  )}
+
+              </div>
+
+            </div>
+          ))}
+
+        </div>
+      )}
 
       <Link
         to="/tasks"
-        className="mt-3 text-xs text-primary hover:underline"
+        className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-border text-sm font-medium text-primary"
       >
-        Ver todas as tarefas →
+        {pendingTasks.length > 5
+          ? `Ver todas as ${pendingTasks.length} pendências`
+          : "Ver todas as tarefas"}
+
+        <ChevronRight className="w-4 h-4 shrink-0" />
       </Link>
-    </div>
+
+    </section>
   );
 }

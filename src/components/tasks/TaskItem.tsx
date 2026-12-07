@@ -227,7 +227,7 @@ export default function TaskItem({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
       className={cn(
-        "group relative flex items-start gap-3",
+       "group relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3",
         "rounded-2xl border border-border border-l-4",
         "bg-card/80 p-3 md:p-4",
         "transition-colors duration-200",
@@ -271,11 +271,11 @@ export default function TaskItem({
 
       <div className="min-w-0 flex-1 space-y-2">
 
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-col items-start gap-2 lg:flex-row lg:justify-between">
 
           {/* TÍTULO E DESCRIÇÃO */}
 
-          <div className="min-w-0 flex-1">
+         <div className="min-w-0 w-full lg:flex-1">
             <p
               className={cn(
                 "break-words text-sm font-semibold text-foreground",
@@ -445,7 +445,7 @@ export default function TaskItem({
 
       {/* BOTÕES DE AÇÃO */}
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="col-start-2 flex items-center justify-end gap-2 border-t border-border pt-2 sm:col-start-3 sm:row-start-1 sm:border-0 sm:pt-0">
 
         <button
           type="button"
@@ -453,7 +453,7 @@ export default function TaskItem({
           aria-label={`Editar tarefa ${task.title}`}
           title="Editar tarefa"
           className={cn(
-            "flex h-8 w-8 items-center justify-center",
+           "flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center",
             "rounded-lg border border-transparent",
             "text-muted-foreground transition-colors",
             "hover:border-primary/20 hover:bg-primary/10",

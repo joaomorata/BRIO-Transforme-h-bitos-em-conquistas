@@ -277,10 +277,10 @@ export default function Admin() {
                   initial={{ opacity: 0, x: -8 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: Math.min(i, 15) * 0.03 }}
-                  className="flex items-center gap-3 p-3 rounded-xl bg-secondary/40 border border-border"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 p-3 rounded-xl bg-secondary/40 border border-border"
                 >
                   <UserAvatar url={u.avatar_url} color={u.avatar_color} name={u.display_name} size={36} className="rounded-xl text-sm" />
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 basis-[calc(100%-3rem)] sm:basis-auto">
                     <p className="text-sm font-medium text-foreground truncate">{u.display_name || "Estudante"}</p>
                     {u.email && <p className="text-[10px] text-muted-foreground truncate">{u.email}</p>}
                     <p className="text-[10px] text-muted-foreground">
@@ -315,7 +315,7 @@ export default function Admin() {
                       e.preventDefault();
                       submitAssign(u.user_id);
                     }}
-                    className="ml-4 p-3 rounded-xl border border-border bg-card space-y-2"
+                    className="sm:ml-4 p-3 rounded-xl border border-border bg-card space-y-2"
                   >
                     <input
                       type="text"
@@ -331,11 +331,11 @@ export default function Admin() {
                       onChange={(e) => setAssignForm({ ...assignForm, description: e.target.value })}
                       className="w-full bg-secondary/50 border border-border rounded-xl px-3 py-2 text-sm text-foreground h-16 resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
                     />
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <select
                         value={assignForm.category}
                         onChange={(e) => setAssignForm({ ...assignForm, category: e.target.value })}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-2 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        className="w-full min-w-0 max-w-full min-h-11 bg-secondary/50 border border-border rounded-xl px-2 py-2 text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
                       >
                         <option value="study">Estudo</option>
                         <option value="work">Trabalho</option>
@@ -345,7 +345,7 @@ export default function Admin() {
                       <select
                         value={assignForm.priority}
                         onChange={(e) => setAssignForm({ ...assignForm, priority: e.target.value })}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-2 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        className="w-full min-w-0 max-w-full min-h-11 bg-secondary/50 border border-border rounded-xl px-2 py-2 text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
                       >
                         <option value="low">Baixa</option>
                         <option value="medium">Média</option>
@@ -355,7 +355,7 @@ export default function Admin() {
                         type="date"
                         value={assignForm.due_date}
                         onChange={(e) => setAssignForm({ ...assignForm, due_date: e.target.value })}
-                        className="w-full bg-secondary/50 border border-border rounded-xl px-2 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        className="w-full min-w-0 max-w-full min-h-11 bg-secondary/50 border border-border rounded-xl px-2 py-2 text-base sm:text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
                       />
                     </div>
                     {assignMsg && <p className="text-[10px] text-muted-foreground">{assignMsg}</p>}
@@ -400,13 +400,13 @@ export default function Admin() {
                 initial={{ opacity: 0, x: -8 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.03 }}
-                className="flex items-center gap-3 p-3 rounded-xl bg-secondary/40 border border-border"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 p-3 rounded-xl bg-secondary/40 border border-border"
               >
                 <div className={cn(
                   "w-2 h-2 rounded-full flex-shrink-0",
                   task.status === "completed" ? "bg-accent" : "bg-muted-foreground/40"
                 )} />
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 basis-[calc(100%-3rem)] sm:basis-auto">
                   <p className={cn("text-sm text-foreground truncate", task.status === "completed" && "line-through text-muted-foreground")}>
                     {task.title}
                   </p>

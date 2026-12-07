@@ -50,7 +50,7 @@ export default function Sidebar({
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full items-center py-4">
+    <div className="flex flex-col min-h-full items-center py-4">
 
       {/* LOGO OFICIAL DO BRIO */}
 
@@ -72,7 +72,7 @@ export default function Sidebar({
 
       {/* MENU PRINCIPAL */}
 
-      <nav className="flex-1 flex flex-col items-center gap-1 w-full px-2">
+      <nav className="flex-1 flex flex-col items-center gap-1 w-full px-3 lg:px-2">
         {navItems.map((item) => {
           const isActive =
             location.pathname === item.path ||
@@ -84,15 +84,15 @@ export default function Sidebar({
               to={item.path}
               onClick={() => onMobileToggle(false)}
               className={cn(
-                "flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl w-full transition-all duration-200",
+                "flex items-center gap-3 min-h-11 px-3 py-2.5 rounded-xl w-full transition-colors lg:flex-col lg:gap-1 lg:px-2",
                 isActive
                   ? "bg-primary/20 text-primary"
-                  : "text-gray-400 hover:text-white hover:bg-white/10"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
               <item.icon className="w-5 h-5" />
 
-              <span className="text-[10px] font-medium leading-none">
+              <span className="text-sm font-medium leading-none lg:text-[10px]">
                 {item.label}
               </span>
             </Link>
@@ -106,15 +106,15 @@ export default function Sidebar({
             to="/admin"
             onClick={() => onMobileToggle(false)}
             className={cn(
-              "flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl w-full transition-all duration-200",
+              "flex items-center gap-3 min-h-11 px-3 py-2.5 rounded-xl w-full transition-colors lg:flex-col lg:gap-1 lg:px-2",
               location.pathname === "/admin"
                 ? "bg-primary/20 text-primary"
-                : "text-gray-400 hover:text-white hover:bg-white/10"
+                : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
             <Shield className="w-5 h-5" />
 
-            <span className="text-[10px] font-medium leading-none">
+            <span className="text-sm font-medium leading-none lg:text-[10px]">
               Admin
             </span>
           </Link>
@@ -143,11 +143,11 @@ export default function Sidebar({
           type="button"
           onClick={handleLogout}
           title="Sair"
-          className="flex flex-col items-center gap-1 px-2 py-2 rounded-xl w-full text-gray-500 hover:text-destructive hover:bg-destructive/10 transition-all duration-200"
+          className="flex items-center justify-center gap-2 min-h-11 px-3 py-2 rounded-xl w-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors lg:flex-col lg:gap-1"
         >
           <LogOut className="w-4 h-4" />
 
-          <span className="text-[10px] font-medium leading-none">
+          <span className="text-sm font-medium leading-none lg:text-[10px]">
             Sair
           </span>
         </button>
@@ -159,7 +159,7 @@ export default function Sidebar({
     <>
       {/* SIDEBAR DESKTOP */}
 
-      <aside className="hidden lg:flex w-16 bg-gray-900 flex-shrink-0 flex-col h-screen sticky top-0 border-r border-gray-800">
+      <aside className="hidden lg:flex w-16 bg-card flex-shrink-0 flex-col h-dvh overflow-y-auto border-r border-border">
         {sidebarContent}
       </aside>
 
@@ -170,12 +170,12 @@ export default function Sidebar({
         onClick={() => onMobileToggle(!mobileOpen)}
         aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
         aria-expanded={mobileOpen}
-        className="lg:hidden fixed top-4 left-4 z-50 p-2 rounded-xl bg-gray-900 border border-gray-700"
+        className="lg:hidden fixed top-2.5 left-3 z-50 h-11 w-11 flex items-center justify-center rounded-lg bg-card border border-border"
       >
         {mobileOpen ? (
-          <X className="w-5 h-5 text-white" />
+          <X className="w-5 h-5 text-foreground" />
         ) : (
-          <Menu className="w-5 h-5 text-white" />
+          <Menu className="w-5 h-5 text-foreground" />
         )}
       </button>
 
@@ -188,20 +188,20 @@ export default function Sidebar({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+              className="lg:hidden fixed inset-x-0 top-16 bottom-0 z-40 bg-black/50"
               onClick={() => onMobileToggle(false)}
             />
 
             <motion.aside
-              initial={{ x: -80 }}
+              initial={{ x: "-100%" }}
               animate={{ x: 0 }}
-              exit={{ x: -80 }}
+              exit={{ x: "-100%" }}
               transition={{
                 type: "spring",
                 damping: 25,
                 stiffness: 300,
               }}
-              className="lg:hidden fixed left-0 top-0 bottom-0 z-40 w-16 bg-gray-900 flex flex-col overflow-y-auto border-r border-gray-800"
+            className="lg:hidden fixed left-0 top-16 bottom-0 z-40 w-64 max-w-[85vw] bg-card flex flex-col overflow-y-auto overscroll-y-contain border-r border-border"
             >
               {sidebarContent}
             </motion.aside>

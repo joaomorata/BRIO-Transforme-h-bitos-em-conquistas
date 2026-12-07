@@ -17,7 +17,7 @@ export default function SyncIndicator() {
 
   return (
     <div
-      className="flex items-center gap-1.5 text-xs text-muted-foreground bg-card border border-border rounded-full px-3 py-1.5"
+      className="flex items-center gap-1.5 max-w-full text-xs text-muted-foreground bg-card border border-border rounded-full px-2.5 py-1.5"
       title={
         pendingWithInternet
           ? "Há alterações locais aguardando confirmação ou revisão no Supabase."
@@ -27,7 +27,7 @@ export default function SyncIndicator() {
       }
     >
       <Icon className={cn("w-3.5 h-3.5", className)} />
-      <span className="hidden sm:inline">{label}</span>
+      <span className="inline leading-tight">{label}</span>
     </div>
   );
 }

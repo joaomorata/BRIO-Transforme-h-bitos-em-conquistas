@@ -29,9 +29,12 @@ interface AuthState {
   roleResolved: boolean;
 }
 
+type AuthResult = { success: boolean; error?: string; confirmationRequired?: boolean };
+
 interface AuthContextType extends AuthState {
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (name: string, email: string, password: string) => Promise<AuthResult>;
+  resendConfirmation: (email: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
   updateProfile: (data: Partial<Omit<UserProfile, "id" | "role" | "createdAt">>) => Promise<{ success: boolean; error?: string }>;
   changePassword: (currentPw: string, newPw: string) => Promise<{ success: boolean; error?: string }>;
@@ -78,7 +81,8 @@ function translateAuthError(message: string) {
   }
   if (text.includes("invalid login credentials")) return "E-mail ou senha incorretos.";
   if (text.includes("user already registered")) return "Já existe uma conta com este e-mail.";
-  if (text.includes("email rate limit exceeded")) return "O limite de envio de e-mails foi atingido. Tente novamente mais tarde.";
+  if (text.includes("email rate limit exceeded") || text.includes("over_email_send_rate_limit") || text.includes("seconds before")) return "O limite de envio de e-mails foi atingido. Tente novamente mais tarde.";
+  if (text.includes("error sending confirmation email")) return "Não foi possível enviar o e-mail de confirmação. Tente novamente mais tarde.";
   if (text.includes("email not confirmed")) return "Seu e-mail ainda não foi confirmado. Confirme o e-mail antes de entrar.";
   if (text.includes("password should be at least")) return "A senha deve ter pelo menos 8 caracteres.";
   if (text.includes("same password")) return "A nova senha precisa ser diferente da atual.";
@@ -86,6 +90,10 @@ function translateAuthError(message: string) {
     return "O link expirou ou já foi usado. Peça um novo link de redefinição.";
   }
   return message;
+}
+
+function confirmationRedirect() {
+  return `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/`;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -146,22 +154,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [syncUser]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
     });
 
-    if (error) return { success: false, error: translateAuthError(error.message) };
+    if (error) return {
+      success: false,
+      error: translateAuthError(error.message),
+      confirmationRequired: error.code === "email_not_confirmed" || /email not confirmed/i.test(error.message),
+    };
+    if (!data.session || !data.user) return { success: false, error: "Não foi possível iniciar a sessão." };
     syncUser(data.user);
     return { success: true };
   }, [syncUser]);
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
+  const register = useCallback(async (name: string, email: string, password: string): Promise<AuthResult> => {
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
+        emailRedirectTo: confirmationRedirect(),
         data: {
           name: name.trim(),
           full_name: name.trim(),
@@ -172,43 +186,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (error) return { success: false, error: translateAuthError(error.message) };
+    if (!data.user) return { success: false, error: "Não foi possível solicitar o cadastro." };
 
-    if (!data.user) {
-      return { success: false, error: "Não foi possível criar a conta." };
-    }
+    // Com Confirm email habilitado, o Supabase não cria uma sessão antes da confirmação.
+    // Não tente signInWithPassword novamente nem exponha se a conta já existe.
+    if (!data.session) return { success: true, confirmationRequired: true };
 
-    // Quando a confirmação de e-mail está desligada, o Supabase normalmente
-    // devolve a sessão junto com o signUp. Se a sessão não vier, tentamos
-    // entrar imediatamente com as mesmas credenciais. Isso também deixa o
-    // fluxo compatível com configurações do projeto que retornem o usuário
-    // antes da sessão.
-    if (data.session) {
-      syncUser(data.user);
-      return { success: true };
-    }
-
-    const { data: loginData, error: loginError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-
-    if (!loginError && loginData.user) {
-      syncUser(loginData.user);
-      return { success: true };
-    }
-
-    if (loginError?.message.toLowerCase().includes("email not confirmed")) {
-      return {
-        success: false,
-        error: "A conta foi criada, mas o Supabase ainda está exigindo confirmação de e-mail. Desative 'Confirm email' no provedor Email e salve a configuração.",
-      };
-    }
-
-    return {
-      success: false,
-      error: loginError ? translateAuthError(loginError.message) : "A conta foi criada, mas não foi possível iniciar a sessão.",
-    };
+    // A configuração de confirmação obrigatória é aplicada no servidor Supabase.
+    // Mantém compatibilidade com uma sessão válida caso o projeto esteja sem confirmação.
+    syncUser(data.session.user);
+    return { success: true };
   }, [syncUser]);
+
+  const resendConfirmation = useCallback(async (email: string): Promise<AuthResult> => {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: { emailRedirectTo: confirmationRedirect() },
+    });
+    if (error) return { success: false, error: translateAuthError(error.message) };
+    return { success: true };
+  }, []);
 
   const logout = useCallback(async () => {
     await supabase.auth.signOut();
@@ -282,6 +280,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         roleResolved,
         login,
         register,
+        resendConfirmation,
         logout,
         updateProfile,
         changePassword,

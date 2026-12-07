@@ -25,7 +25,7 @@ export default function FloatingFocusWidget() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 16, scale: 0.9 }}
           transition={{ type: "spring", damping: 26, stiffness: 320 }}
-          className="fixed bottom-4 right-4 z-40 flex items-center gap-3 bg-card border border-border rounded-2xl shadow-2xl pl-4 pr-2 py-2"
+          className="fixed bottom-4 right-3 z-40 flex max-w-[calc(100vw-1.5rem)] items-center gap-3 bg-card border border-border rounded-xl shadow-lg pl-3 pr-2 py-2"
           style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom, 0px))" }}
         >
           <Link to="/pomodoro" className="flex items-center gap-2.5">
@@ -38,7 +38,7 @@ export default function FloatingFocusWidget() {
           <button
             onClick={() => (isRunning ? pause() : start())}
             aria-label={isRunning ? "Pausar" : "Retomar"}
-            className="w-9 h-9 rounded-xl bg-primary hover:bg-primary/90 flex items-center justify-center text-primary-foreground transition-colors shrink-0"
+            className="w-11 h-11 rounded-xl bg-primary hover:bg-primary/90 flex items-center justify-center text-primary-foreground transition-colors shrink-0"
           >
             {isRunning ? <Pause className="w-4 h-4" fill="currentColor" /> : <Play className="w-4 h-4 ml-0.5" fill="currentColor" />}
           </button>

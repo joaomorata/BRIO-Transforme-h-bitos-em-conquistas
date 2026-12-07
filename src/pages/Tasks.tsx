@@ -121,7 +121,7 @@ export default function Tasks() {
         <button
           type="button"
           onClick={handleNewTask}
-          className="flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
+          className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" />
           Nova Tarefa
@@ -209,7 +209,7 @@ export default function Tasks() {
           </div>
         </div>
 
-        <div className="space-y-2 rounded-2xl border border-border bg-card p-4">
+        <div className="space-y-3 min-w-0 sm:rounded-2xl sm:border sm:border-border sm:bg-card sm:p-4">
           <AnimatePresence>
             {filteredTasks.map((task) => (
               <TaskItem

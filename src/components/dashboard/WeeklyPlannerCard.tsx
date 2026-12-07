@@ -285,7 +285,7 @@ export default function WeeklyPlannerCard() {
   };
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-5">
+    <section className="rounded-2xl border border-border bg-card p-3 sm:p-5 min-w-0">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -304,19 +304,19 @@ export default function WeeklyPlannerCard() {
         <button
           type="button"
           onClick={resetSuggestions}
-          className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
+          className="flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-foreground hover:bg-muted"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Restaurar sugestões
         </button>
       </div>
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3">
+      <div className="mb-5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 sm:gap-3 rounded-xl border border-border bg-muted/30 p-2 sm:p-3">
         <button
           type="button"
           onClick={() => changeWeek(-1)}
           aria-label="Semana anterior"
-          className="rounded-lg border border-border p-2 hover:bg-muted"
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-border p-2 hover:bg-muted"
         >
           <ChevronLeft className="h-4 w-4" />
         </button>
@@ -342,7 +342,7 @@ export default function WeeklyPlannerCard() {
           type="button"
           onClick={() => changeWeek(1)}
           aria-label="Próxima semana"
-          className="rounded-lg border border-border p-2 hover:bg-muted"
+          className="flex h-11 w-11 items-center justify-center rounded-lg border border-border p-2 hover:bg-muted"
         >
           <ChevronRight className="h-4 w-4" />
         </button>
@@ -361,7 +361,7 @@ export default function WeeklyPlannerCard() {
           onChange={(event) =>
             setDefaultTime(event.target.value)
           }
-          className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground"
+          className="min-h-11 min-w-0 max-w-full rounded-lg border border-border bg-background px-3 py-2 text-base sm:text-sm text-foreground"
         >
           <option value="08:00">08:00 — Manhã</option>
           <option value="10:00">10:00 — Manhã</option>
@@ -401,7 +401,7 @@ export default function WeeklyPlannerCard() {
           return (
             <div
               key={key}
-              className="min-h-40 rounded-xl border border-border bg-muted/20 p-3"
+              className="min-w-0 rounded-xl border border-border bg-muted/20 p-3 sm:min-h-40"
             >
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-sm font-semibold">
@@ -428,7 +428,7 @@ export default function WeeklyPlannerCard() {
                       <div className="flex items-start gap-2">
                         <CalendarCheck2 className="h-4 w-4 shrink-0 text-primary" />
 
-                        <p className="break-words text-xs font-medium">
+                        <p className="min-w-0 [overflow-wrap:anywhere] text-sm sm:text-xs font-medium">
                           {plannedTask.title}
                         </p>
                       </div>
@@ -454,7 +454,7 @@ export default function WeeklyPlannerCard() {
                               date: event.target.value,
                             })
                           }
-                          className="w-full min-w-0 rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                          className="w-full min-w-0 max-w-full min-h-11 rounded-lg border border-border bg-background px-2 py-2 text-base sm:text-xs"
                         />
 
                         <input
@@ -466,13 +466,13 @@ export default function WeeklyPlannerCard() {
                               time: event.target.value,
                             })
                           }
-                          className="w-full min-w-0 rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                          className="w-full min-w-0 max-w-full min-h-11 rounded-lg border border-border bg-background px-2 py-2 text-base sm:text-xs"
                         />
 
                         <button
                           type="button"
                           onClick={() => saveReschedule(plannedTask)}
-                          className="w-full rounded-lg bg-primary px-2 py-1.5 text-xs text-primary-foreground"
+                          className="w-full min-h-11 rounded-lg bg-primary px-2 py-2 text-sm sm:text-xs text-primary-foreground"
                         >
                           Salvar horário
                         </button>
@@ -506,7 +506,7 @@ export default function WeeklyPlannerCard() {
                       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
 
                       <div>
-                        <p className="break-words text-xs font-medium">
+                        <p className="min-w-0 [overflow-wrap:anywhere] text-sm sm:text-xs font-medium">
                           {task.title}
                         </p>
 
@@ -531,7 +531,7 @@ export default function WeeklyPlannerCard() {
                           [task.id]: event.target.value,
                         }))
                       }
-                      className="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                      className="w-full min-w-0 max-w-full min-h-11 rounded-lg border border-border bg-background px-2 py-2 text-base sm:text-sm"
                     />
 
                     <div className="flex flex-wrap gap-2">
@@ -540,7 +540,7 @@ export default function WeeklyPlannerCard() {
                         onClick={() =>
                           acceptSuggestion(task, key)
                         }
-                        className="flex items-center gap-1 rounded-lg bg-primary px-2 py-1.5 text-xs text-primary-foreground"
+                        className="flex min-h-11 items-center gap-1 rounded-lg bg-primary px-2 py-2 text-xs text-primary-foreground"
                       >
                         <Check className="h-3 w-3" />
                         Aceitar
@@ -554,7 +554,7 @@ export default function WeeklyPlannerCard() {
                             task.id,
                           ])
                         }
-                        className="flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 text-xs text-muted-foreground"
+                        className="flex min-h-11 items-center gap-1 rounded-lg border border-border px-2 py-2 text-xs text-muted-foreground"
                       >
                         <X className="h-3 w-3" />
                         Ignorar

@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
 import {
   Check,
   ChevronDown,
@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { useAuth } from "@/context/AuthContext";
 import { useFocus, FOCUS_MODES, type FocusModeKey } from "@/context/FocusContext";
 import EnergyPicker from "@/components/dashboard/EnergyPicker";
 import { cn } from "@/lib/utils";
@@ -99,12 +100,25 @@ const SPOTIFY_SHORTCUTS = [
   },
 ];
 
-function readStorage(key: string, fallback: string) {
+// Preferências locais isoladas pelo ID da conta BRIO.
+function preferenceKey(userId: string, key: string) {
+  return `${key}_${userId}`;
+}
+
+function readStorage(userId: string, key: string, fallback: string) {
   if (typeof window === "undefined") return fallback;
   try {
-    return window.localStorage.getItem(key) ?? fallback;
+    return window.localStorage.getItem(preferenceKey(userId, key)) ?? fallback;
   } catch {
     return fallback;
+  }
+}
+
+function writeStorage(userId: string, key: string, value: string) {
+  try {
+    window.localStorage.setItem(preferenceKey(userId, key), value);
+  } catch (error) {
+    console.warn("[BRIO] Não foi possível salvar a preferência de foco.", error);
   }
 }
 
@@ -120,14 +134,14 @@ function isValidHttpUrl(value: string) {
 function getSpotifyEmbedUrl(value: string) {
   try {
     const parsed = new URL(value);
-    if (parsed.hostname !== "open.spotify.com") return "";
+    if (parsed.protocol !== "https:" || parsed.host !== "open.spotify.com") return "";
     const parts = parsed.pathname.split("/").filter(Boolean);
     if (parts[0]?.startsWith("intl-")) parts.shift();
     const embedIndex = parts[0] === "embed" ? 1 : 0;
     const type = parts[embedIndex];
     const id = parts[embedIndex + 1];
     const validTypes = ["album", "artist", "episode", "playlist", "show", "track"];
-    if (!type || !id || !validTypes.includes(type)) return "";
+    if (!type || !id || !validTypes.includes(type) || !/^[A-Za-z0-9]{22}$/.test(id)) return "";
     return `https://open.spotify.com/embed/${type}/${id}?utm_source=generator&theme=0`;
   } catch {
     return "";
@@ -146,12 +160,20 @@ function isValidYoutubeUrl(value: string) {
   }
 }
 
-function getStoredBackgroundChoice(): BackgroundChoice {
-  const value = readStorage("brio_pomodoro_background", "lofi");
+function getStoredBackgroundChoice(userId: string): BackgroundChoice {
+  const value = readStorage(userId, "brio_pomodoro_background", "lofi");
   return value === "study" || value === "custom" ? value : "lofi";
 }
 
 export default function Pomodoro() {
+  const { user } = useAuth();
+  // Remonta os estados locais na troca de conta, sem alterar o FocusContext.
+  // Não copia as preferências antigas, pois não sabemos a quem pertencem.
+  if (!user?.id) return null;
+  return <PomodoroForUser key={user.id} userId={user.id} />;
+}
+
+function PomodoroForUser({ userId }: { userId: string }) {
   const {
     mode, timeLeft, isRunning, pomodoroCount,
     start: startFocus, pause: pauseFocus, reset: resetFocus, switchMode,
@@ -160,27 +182,24 @@ export default function Pomodoro() {
   const [isMinimized, setIsMinimized] = useState(false);
   const [mediaTab, setMediaTab] = useState<"spotify" | "youtube">("spotify");
   const [backgroundChoice, setBackgroundChoice] = useState<BackgroundChoice>(
-    getStoredBackgroundChoice
+    () => getStoredBackgroundChoice(userId)
   );
   const [customBackgroundUrl, setCustomBackgroundUrl] = useState(() =>
-    readStorage("brio_pomodoro_custom_background", "")
+    readStorage(userId, "brio_pomodoro_custom_background", "")
   );
   const [customUrlDraft, setCustomUrlDraft] = useState(() =>
-    readStorage("brio_pomodoro_custom_background", "")
+    readStorage(userId, "brio_pomodoro_custom_background", "")
   );
   const [backgroundError, setBackgroundError] = useState("");
   const [isBackgroundSettingsOpen, setIsBackgroundSettingsOpen] = useState(false);
   const [spotifyEmbedUrl, setSpotifyEmbedUrl] = useState(() =>
-    readStorage(
-      "brio_pomodoro_spotify",
-      "https://open.spotify.com/embed/playlist/37i9dQZF1DWZeKCadgRdKQ?utm_source=generator&theme=0"
-    )
+    getSpotifyEmbedUrl(readStorage(userId, "brio_pomodoro_spotify", ""))
   );
   const [spotifyUrlDraft, setSpotifyUrlDraft] = useState("");
   const [spotifyError, setSpotifyError] = useState("");
   const [customYoutubeLinks, setCustomYoutubeLinks] = useState<SavedYoutubeLink[]>(() => {
     try {
-      const raw = readStorage("brio_pomodoro_youtube_links", "[]");
+      const raw = readStorage(userId, "brio_pomodoro_youtube_links", "[]");
       const parsed = JSON.parse(raw) as SavedYoutubeLink[];
       return Array.isArray(parsed) ? parsed : [];
     } catch {
@@ -201,20 +220,20 @@ export default function Pomodoro() {
   }, [mode, timeLeft]);
 
   useEffect(() => {
-    window.localStorage.setItem("brio_pomodoro_background", backgroundChoice);
-  }, [backgroundChoice]);
+    writeStorage(userId, "brio_pomodoro_background", backgroundChoice);
+  }, [userId, backgroundChoice]);
 
   useEffect(() => {
-    window.localStorage.setItem("brio_pomodoro_custom_background", customBackgroundUrl);
-  }, [customBackgroundUrl]);
+    writeStorage(userId, "brio_pomodoro_custom_background", customBackgroundUrl);
+  }, [userId, customBackgroundUrl]);
 
   useEffect(() => {
-    window.localStorage.setItem("brio_pomodoro_spotify", spotifyEmbedUrl);
-  }, [spotifyEmbedUrl]);
+    writeStorage(userId, "brio_pomodoro_spotify", spotifyEmbedUrl);
+  }, [userId, spotifyEmbedUrl]);
 
   useEffect(() => {
-    window.localStorage.setItem("brio_pomodoro_youtube_links", JSON.stringify(customYoutubeLinks));
-  }, [customYoutubeLinks]);
+    writeStorage(userId, "brio_pomodoro_youtube_links", JSON.stringify(customYoutubeLinks));
+  }, [userId, customYoutubeLinks]);
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
@@ -259,6 +278,12 @@ export default function Pomodoro() {
     setSpotifyError("");
   };
 
+  const handleSpotifyRemove = () => {
+    setSpotifyEmbedUrl("");
+    setSpotifyUrlDraft("");
+    setSpotifyError("");
+  };
+
   const handleSpotifySave = () => {
     const embedUrl = getSpotifyEmbedUrl(spotifyUrlDraft.trim());
     if (!embedUrl) {
@@ -292,7 +317,7 @@ export default function Pomodoro() {
   };
 
   const renderTimer = (compact = false) => (
-    <div className={cn("relative", compact ? "h-16 w-16" : "h-72 w-72 md:h-80 md:w-80")}>
+    <div className={cn("relative", compact ? "h-16 w-16" : "aspect-square w-full max-w-72 md:max-w-80 min-w-0")}>
       <svg className="h-full w-full -rotate-90" viewBox="0 0 300 300" aria-hidden="true">
         <circle
           cx="150"
@@ -318,7 +343,7 @@ export default function Pomodoro() {
       {!compact && (
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span
-            className="font-mono text-6xl font-bold tracking-tight text-foreground md:text-7xl"
+            className="font-mono text-[clamp(2rem,12vw,3.75rem)] font-bold tracking-tight text-foreground md:text-7xl"
             data-testid="text-timer"
             aria-live="polite"
           >
@@ -337,7 +362,7 @@ export default function Pomodoro() {
       <motion.div
         initial={{ opacity: 0, y: 18, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="fixed bottom-6 right-6 z-50 w-[min(21rem,calc(100vw-2rem))] rounded-2xl border border-primary/25 bg-card/95 p-3 shadow-2xl shadow-primary/10 backdrop-blur-xl"
+        className="fixed bottom-4 right-4 z-50 w-[min(21rem,calc(100vw-2rem))] rounded-2xl border border-primary/25 bg-card/95 p-3 shadow-2xl shadow-primary/10 backdrop-blur-xl"
         role="region"
         aria-label="Widget minimizado do Pomodoro"
         data-testid="pomodoro-minimized-widget"
@@ -388,7 +413,7 @@ export default function Pomodoro() {
 
   return (
     <div
-      className="relative isolate min-h-full overflow-hidden rounded-3xl p-4 transition-[background-image] duration-500 sm:p-6 lg:p-8"
+      className="relative isolate min-w-0 min-h-full overflow-hidden rounded-2xl p-3 transition-[background-image] duration-500 sm:p-6 lg:p-8"
       style={{ backgroundImage: pageBackground, backgroundSize: "cover", backgroundAttachment: "fixed" }}
       data-testid="pomodoro-page"
     >
@@ -435,7 +460,7 @@ export default function Pomodoro() {
           <motion.section
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-3xl border border-border/80 bg-card/75 p-5 shadow-2xl shadow-background/20 backdrop-blur-xl sm:p-8"
+            className="min-w-0 rounded-2xl border border-border/80 bg-card/75 p-3 sm:p-8 shadow-2xl shadow-background/20 backdrop-blur-xl"
             aria-label="Temporizador Pomodoro"
             data-testid="card-pomodoro-timer"
           >
@@ -476,7 +501,7 @@ export default function Pomodoro() {
                 <button
                   type="button"
                   className={cn(
-                    "flex h-12 items-center gap-2 rounded-xl px-10 text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex h-12 items-center gap-2 rounded-xl px-5 sm:px-10 text-base sm:text-lg font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isRunning
                       ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
                       : "bg-primary text-primary-foreground hover:bg-primary/90"
@@ -489,7 +514,7 @@ export default function Pomodoro() {
                   {isRunning ? "Pausar" : "Iniciar"}
                 </button>
               </div>
-              <div className="mt-6 flex items-center gap-3 rounded-xl border border-border/70 bg-background/30 px-5 py-3" data-testid="status-pomodoro-count">
+              <div className="mt-6 flex flex-wrap justify-center items-center gap-2 rounded-xl border border-border/70 bg-background/30 px-3 sm:px-5 py-3" data-testid="status-pomodoro-count">
                 <Zap className="h-4 w-4 text-primary" />
                 <span className="text-sm text-muted-foreground">Sessões de foco</span>
                 <span className="font-mono text-lg font-bold text-foreground" data-testid="text-pomodoro-count">
@@ -558,7 +583,7 @@ export default function Pomodoro() {
           </aside>
         </div>
 
-        <section className="rounded-3xl border border-border/80 bg-card/75 p-5 backdrop-blur-xl sm:p-6" data-testid="card-media-center">
+        <section className="min-w-0 rounded-2xl border border-border/80 bg-card/75 p-3 backdrop-blur-xl sm:p-6" data-testid="card-media-center">
           <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-accent">
@@ -600,16 +625,54 @@ export default function Pomodoro() {
           </div>
 
           {mediaTab === "spotify" ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
-              <div className="overflow-hidden rounded-2xl border border-border/70 bg-background/40">
-                <iframe
-                  title="Playlist Spotify para foco"
-                  src={spotifyEmbedUrl}
-                  className="h-[152px] w-full"
-                  allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                  loading="lazy"
-                  data-testid="iframe-spotify-player"
-                />
+            <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-border/70 bg-background/40">
+                {spotifyEmbedUrl ? (
+                  <>
+                    <iframe
+                      key={spotifyEmbedUrl}
+                      title="Spotify para foco"
+                      src={spotifyEmbedUrl}
+                      className="block h-[352px] w-full border-0"
+                      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                      allowFullScreen
+                      loading="lazy"
+                      data-testid="iframe-spotify-player"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
+                      <a
+                        href={spotifyEmbedUrl.replace("/embed/", "/").split("?")[0]}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+                        data-testid="link-open-spotify"
+                      >
+                        <ExternalLink className="h-4 w-4 shrink-0" />
+                        Abrir no Spotify
+                      </a>
+                      <button
+                        type="button"
+                        onClick={handleSpotifyRemove}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-destructive hover:bg-destructive/10"
+                        data-testid="button-remove-spotify"
+                      >
+                        <Trash2 className="h-4 w-4 shrink-0" />
+                        Remover playlist
+                      </button>
+                    </div>
+                    <p className="px-3 pb-3 text-xs leading-relaxed text-muted-foreground">
+                      Se o player mostrar apenas prévias, abra o conteúdo diretamente no Spotify.
+                    </p>
+                  </>
+                ) : (
+                  <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-5 text-center sm:p-8">
+                    <Music2 className="h-8 w-8 text-muted-foreground" />
+                    <h3 className="font-semibold text-foreground">Nenhuma playlist selecionada</h3>
+                    <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+                      Escolha uma sugestão ou adicione seu próprio link do Spotify.
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="rounded-2xl border border-border/70 bg-background/35 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Atalhos Spotify</p>
@@ -640,14 +703,14 @@ export default function Pomodoro() {
                       if (spotifyError) setSpotifyError("");
                     }}
                     placeholder="Link do Spotify"
-                    className="mt-2 w-full rounded-lg border border-input bg-card px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className="mt-2 w-full min-w-0 min-h-11 rounded-lg border border-input bg-card px-3 py-2 text-base sm:text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/20"
                     aria-invalid={Boolean(spotifyError)}
                     data-testid="input-spotify-url"
                   />
                   <button
                     type="button"
                     onClick={handleSpotifySave}
-                    className="mt-2 w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mt-2 w-full min-h-11 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     data-testid="button-save-spotify-url"
                   >
                     Carregar link
@@ -667,7 +730,7 @@ export default function Pomodoro() {
                   <Plus className="h-3.5 w-3.5 text-accent" />
                   Salvar link rápido
                 </div>
-                <div className="mt-3 grid gap-2 md:grid-cols-[minmax(10rem,0.7fr)_minmax(15rem,1.3fr)_auto]">
+                <div className="mt-3 grid min-w-0 gap-2 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)_auto]">
                   <input
                     type="text"
                     value={youtubeTitleDraft}
@@ -767,7 +830,7 @@ export default function Pomodoro() {
           <motion.section
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            className="w-full max-w-lg rounded-3xl border border-border bg-card p-5 shadow-2xl sm:p-6"
+            className="w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card p-4 shadow-2xl sm:p-6"
             role="dialog"
             aria-modal="true"
             aria-labelledby="background-dialog-title"

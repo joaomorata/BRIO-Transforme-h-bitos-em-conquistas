@@ -65,8 +65,8 @@ export default function TaskForm({
     form.email_reminder_minutes !== null;
 
   const inputClass =
-    "w-full bg-secondary/50 border border-border rounded-xl " +
-    "px-3 py-2 text-sm text-foreground " +
+    "w-full min-w-0 max-w-full bg-secondary/50 border border-border rounded-xl " +
+    "min-h-11 px-3 py-2.5 text-base sm:text-sm text-foreground " +
     "focus:outline-none focus:ring-2 focus:ring-primary/50";
 
   const handleSubmit = (
@@ -134,7 +134,7 @@ export default function TaskForm({
       initial={{ opacity: 0, y: -20 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -20 }}
-      className="bg-card border border-border rounded-2xl p-5"
+      className="bg-card border border-border rounded-2xl p-4 sm:p-5 min-w-0"
     >
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-heading font-semibold text-foreground">
@@ -144,7 +144,7 @@ export default function TaskForm({
         <button
           type="button"
           onClick={onCancel}
-          className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors"
+          className="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-secondary transition-colors"
           aria-label="Fechar formulário"
         >
           <X className="w-4 h-4 text-muted-foreground" />
@@ -510,18 +510,18 @@ export default function TaskForm({
         )}
 
         {/* Ações */}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            className="min-h-11 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             Cancelar
           </button>
 
           <button
             type="submit"
-            className="px-5 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition-colors"
+            className="min-h-11 px-5 py-2 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition-colors"
           >
             {task ? "Salvar" : "Criar Tarefa"}
           </button>

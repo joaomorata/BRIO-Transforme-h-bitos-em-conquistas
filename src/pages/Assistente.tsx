@@ -226,9 +226,9 @@ export default function Assistente() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-7rem)] max-h-[900px] gap-3">
+    <div className="flex min-w-0 flex-col h-[calc(100dvh-7rem)] min-h-[18rem] max-h-[900px] gap-3">
       {/* Cabeçalho */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5 text-primary" />
@@ -239,7 +239,7 @@ export default function Assistente() {
               Assistente de estudos
             </h1>
 
-            <p className="text-xs text-muted-foreground truncate">
+            <p className="text-xs text-muted-foreground break-words">
               Tire dúvidas e organize seus estudos
             </p>
           </div>
@@ -270,7 +270,7 @@ export default function Assistente() {
       </div>
 
       {/* Conversa */}
-      <div className="flex-1 min-h-0 overflow-y-auto bg-card border border-border rounded-2xl p-4 space-y-4">
+      <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-card border border-border rounded-2xl p-3 sm:p-4 space-y-4">
         {loadingHistory && (
           <div className="flex justify-center py-10">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
@@ -278,7 +278,7 @@ export default function Assistente() {
         )}
 
         {isEmpty && (
-          <div className="h-full flex flex-col items-center justify-center text-center gap-4 py-6">
+          <div className="min-h-full flex flex-col items-center justify-center text-center gap-4 py-6">
             <div className="w-14 h-14 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center">
               <GraduationCap className="w-7 h-7 text-primary" />
             </div>
@@ -328,7 +328,7 @@ export default function Assistente() {
 
             <div
               className={cn(
-                "max-w-[80%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed",
+                "min-w-0 max-w-[85%] rounded-2xl px-3 sm:px-4 py-2.5 text-sm whitespace-pre-wrap [overflow-wrap:anywhere] leading-relaxed",
                 m.role === "user"
                   ? "bg-primary text-white rounded-br-md"
                   : "bg-secondary/50 border border-border text-foreground rounded-bl-md"
@@ -397,7 +397,7 @@ export default function Assistente() {
                 ? "Limite diário atingido. Volte amanhã."
                 : "Escreva sua dúvida..."
           }
-          className="flex-1 resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-60 max-h-32"
+          className="flex-1 min-w-0 resize-none bg-transparent px-2 py-2 text-base sm:text-sm text-foreground placeholder-muted-foreground focus:outline-none disabled:opacity-60 max-h-32"
         />
 
         <button
@@ -408,7 +408,7 @@ export default function Assistente() {
             limitReached ||
             !input.trim()
           }
-          className="h-10 w-10 shrink-0 flex items-center justify-center rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-white transition-colors"
+          className="h-11 w-11 shrink-0 flex items-center justify-center rounded-xl bg-primary hover:bg-primary/90 disabled:opacity-40 text-white transition-colors"
           aria-label="Enviar"
         >
           <Send className="w-4 h-4" />

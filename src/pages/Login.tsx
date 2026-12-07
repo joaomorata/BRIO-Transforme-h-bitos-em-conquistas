@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   Zap,
@@ -7,7 +7,8 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
-  CheckCircle2,
+  MailCheck,
+  RefreshCw,
   Sparkles,
   Flame,
 } from "lucide-react";
@@ -43,73 +44,125 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const navigate = useNavigate();
+  const submittingRef = useRef(false);
+  const [confirmationEmail, setConfirmationEmail] = useState("");
+  const [confirmationNotice, setConfirmationNotice] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+  const resendRef = useRef(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
   const prefersReducedMotion = useReducedMotion();
 
-  const { login, register } = useAuth();
+  const { login, register, resendConfirmation } = useAuth();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError("");
-    setSuccess("");
-    setLoading(true);
 
-    let result: { success: boolean; error?: string } = { success: false };
-
-    if (mode === "login") {
-      result = await login(email, password);
-    } else {
-      // Validações do Cadastro
+    if (mode === "register") {
       if (!name.trim()) {
         setError("Informe seu nome.");
-        setLoading(false);
         return;
       }
       if (password.length < 8) {
         setError("A senha deve ter pelo menos 8 caracteres.");
-        setLoading(false);
         return;
       }
       if (password !== confirmPassword) {
         setError("As senhas não coincidem.");
+        return;
+      }
+    }
+
+    submittingRef.current = true;
+    setLoading(true);
+
+    try {
+      const result = mode === "login"
+        ? await login(email, password)
+        : await register(name, email, password);
+
+      if (result.confirmationRequired) {
+        setConfirmationEmail(email.trim());
+        setConfirmationNotice(mode === "register"
+          ? "Se o cadastro puder ser confirmado, você receberá um link por e-mail."
+          : "Confirme seu endereço de e-mail antes de entrar. Você pode solicitar um novo link abaixo.");
+        setPassword("");
+        setConfirmPassword("");
+        setShowPassword(false);
+        setCooldown(mode === "register" ? 60 : 0);
+        submittingRef.current = false;
         setLoading(false);
         return;
       }
 
-      result = await register(name, email, password);
+      if (result.success) {
+        // LoginRoute observa a sessão e realiza o redirecionamento.
+        // O botão permanece bloqueado até a tela de login desmontar.
+        return;
+      }
+
+      setError(result.error || "Não foi possível entrar. Tente novamente.");
+    } catch {
+      setError("Não foi possível conectar. Tente novamente.");
     }
 
+    submittingRef.current = false;
     setLoading(false);
+  };
 
-    if (result.success) {
-      setSuccess(mode === "login" ? "Bem-vindo de volta!" : "Conta criada com sucesso!");
-
-      // Espera 1.5 segundos exibindo a mensagem verde de sucesso e joga para dentro do site
-      setTimeout(() => {
-        navigate("/dashboard");
-      }, 1500);
-    } else {
-      setError(result.error || "Erro inesperado.");
+  const handleResend = async () => {
+    if (!confirmationEmail || cooldown > 0 || resendRef.current) return;
+    resendRef.current = true;
+    setResending(true);
+    setError("");
+    try {
+      const result = await resendConfirmation(confirmationEmail);
+      if (result.success) {
+        setConfirmationNotice("Se houver uma confirmação pendente, um novo link será enviado. Confira também o spam.");
+        setCooldown(60);
+      } else {
+        setError(result.error || "Não foi possível reenviar o e-mail.");
+      }
+    } catch {
+      setError("Não foi possível conectar. Tente novamente.");
+    } finally {
+      resendRef.current = false;
+      setResending(false);
     }
   };
 
+  const backToLogin = () => {
+    if (resendRef.current) return;
+    setConfirmationEmail("");
+    setConfirmationNotice("");
+    setError("");
+    setMode("login");
+  };
+
   const switchMode = (next: Mode) => {
+    if (submittingRef.current) return;
     setMode(next);
     setError("");
-    setSuccess("");
   };
 
   // Só existe atalho para a conta demo comum. Credenciais de admin nunca devem
   // ficar escritas no código do front-end (qualquer pessoa consegue ler o bundle).
   const fillDemo = () => {
+    if (submittingRef.current) return;
     setEmail("demo@brio.app");
     setPassword("demo1234");
     setError("");
   };
 
   return (
-    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[1.1fr_1fr]">
+    <div className="min-h-dvh bg-background lg:grid lg:grid-cols-[1.1fr_1fr]">
       {/* Painel de marca — a sequência de foco, a métrica que o BRIO existe para construir.
           Só aparece a partir de telas grandes; no celular ele tomava a tela toda e
           empurrava o formulário (a ação que importa) para fora da primeira dobra. */}
@@ -185,6 +238,35 @@ export default function Login() {
       {/* Painel do formulário */}
       <div className="flex items-center justify-center px-6 pb-12 pt-2 sm:px-10 lg:px-16 lg:py-12">
         <div className="w-full max-w-sm">
+          {confirmationEmail ? (
+            <motion.section
+              key="confirmation"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="min-w-0 rounded-2xl border border-border bg-card p-5 text-center sm:p-7"
+            >
+              <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                <MailCheck className="h-8 w-8" aria-hidden="true" />
+              </div>
+              <h1 className="font-heading text-2xl font-bold text-foreground">Confirme seu e-mail</h1>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground" role="status">{confirmationNotice}</p>
+              <p className="mt-3 break-all rounded-xl bg-muted/50 p-3 text-sm font-medium text-foreground">{confirmationEmail}</p>
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                Abra o link recebido na caixa de entrada ou no spam. Depois, volte para entrar com sua senha, caso não seja conectado automaticamente.
+              </p>
+              {error && <p role="alert" className="mt-4 break-words rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+              <button type="button" onClick={backToLogin} disabled={resending}
+                className="mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                Voltar ao login
+              </button>
+              <button type="button" onClick={handleResend} disabled={resending || cooldown > 0}
+                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border px-3 py-3 text-sm font-medium text-foreground hover:bg-muted disabled:opacity-50">
+                <RefreshCw className={`h-4 w-4 shrink-0 ${resending ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
+                {resending ? "Reenviando..." : cooldown > 0 ? `Reenviar em ${cooldown}s` : "Reenviar e-mail de confirmação"}
+              </button>
+            </motion.section>
+          ) : (
+          <>
           <AnimatePresence mode="wait">
             <motion.div
               key={mode}
@@ -225,7 +307,7 @@ export default function Login() {
                     onChange={(e) => setName(e.target.value)}
                     autoComplete="name"
                     minLength={2}
-                    className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
+                    className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-base sm:text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
                   />
                 </motion.div>
               )}
@@ -243,7 +325,7 @@ export default function Login() {
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
                 required
-                className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
+                className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-base sm:text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
               />
             </div>
 
@@ -270,7 +352,7 @@ export default function Login() {
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === "register" ? "new-password" : "current-password"}
                   required
-                  className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 pr-7 text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
+                  className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 pr-7 text-base sm:text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
                 />
                 <button
                   type="button"
@@ -303,7 +385,7 @@ export default function Login() {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     autoComplete="new-password"
                     required
-                    className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
+                    className="mt-1.5 w-full border-0 border-b-2 border-border bg-transparent py-2 text-base sm:text-[15px] text-foreground placeholder-muted-foreground/60 outline-none transition-colors focus:border-primary"
                   />
                 </motion.div>
               )}
@@ -315,21 +397,11 @@ export default function Login() {
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
+                  role="alert"
                   className="flex items-center gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-destructive"
                 >
                   <AlertCircle className="h-4 w-4 flex-shrink-0" />
                   <p className="text-sm">{error}</p>
-                </motion.div>
-              )}
-              {success && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/10 px-3 py-2.5 text-accent"
-                >
-                  <CheckCircle2 className="h-4 w-4 flex-shrink-0" />
-                  <p className="text-sm">{success}</p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -350,13 +422,14 @@ export default function Login() {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.15 }}
-                    className="block"
+                    className="flex items-center gap-2"
                   >
                     <motion.span
                       className="block h-4 w-4 rounded-full border-2 border-white/30 border-t-white"
                       animate={{ rotate: 360 }}
-                      transition={{ repeat: Infinity, duration: 0.7, ease: "linear" }}
+                      transition={{ repeat: prefersReducedMotion ? 0 : Infinity, duration: 0.7, ease: "linear" }}
                     />
+                    {mode === "login" ? "Entrando..." : "Criando conta..."}
                   </motion.span>
                 ) : (
                   <motion.span
@@ -382,6 +455,7 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => switchMode("register")}
+                  disabled={loading}
                   className="font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
                 >
                   Criar conta
@@ -393,6 +467,7 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => switchMode("login")}
+                  disabled={loading}
                   className="font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground"
                 >
                   Entrar
@@ -400,26 +475,8 @@ export default function Login() {
               </p>
             )}
           </div>
-
-          {mode === "login" && (
-            <motion.button
-              type="button"
-              onClick={() => fillDemo()}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: prefersReducedMotion ? 0 : 0.3, duration: 0.3 }}
-              className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border py-2.5 text-xs text-muted-foreground transition-colors hover:border-muted-foreground/40 hover:text-foreground"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Testar com conta demo
-            </motion.button>
+          </>
           )}
-
-          <p className="mt-8 text-center text-xs text-muted-foreground/50">
-            <Link to="/admin/login" className="transition-colors hover:text-muted-foreground">
-              Acesso administrativo
-            </Link>
-          </p>
         </div>
       </div>
     </div>

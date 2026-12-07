@@ -1,9 +1,8 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowLeft, User, Mail, FileText, Palette,
-  Lock, CheckCircle2, AlertCircle, Camera, Loader2, X
+  ArrowLeft, User, Mail, Lock, CheckCircle2, AlertCircle, Camera,
+  Loader2, X, ShieldCheck, Eye, EyeOff, Trash2, Check, ChevronRight
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabaseClient";
@@ -12,11 +11,19 @@ import UserAvatar from "@/components/ui/UserAvatar";
 
 const AVATAR_COLORS = [
   "#7c3aed", "#2563eb", "#0891b2", "#059669",
-  "#d97706", "#dc2626", "#db2777", "#7c3aed",
+  "#d97706", "#dc2626", "#db2777",
   "#6366f1", "#0ea5e9",
 ];
 
 type Tab = "info" | "password";
+
+const fieldClass = "w-full rounded-lg border border-border bg-background px-4 py-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-60";
+const secondaryButton = "inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50";
+const primaryButton = "inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity disabled:opacity-50";
+const panelClass = "rounded-xl border border-border bg-card p-5 sm:p-6";
+const emptyPassword = { current: "", next: "", confirm: "" };
+const hiddenPasswords = { current: false, next: false, confirm: false };
+
 
 const ALLOWED_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -54,6 +61,12 @@ export default function EditProfile() {
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const savingRef = useRef(false);
+  const [visiblePasswords, setVisiblePasswords] = useState(hiddenPasswords);
+  const validLength = pwForm.next.length >= 8;
+  const matchingPasswords = pwForm.next.length > 0 && pwForm.next === pwForm.confirm;
+  const validPassword = Boolean(pwForm.current) && validLength && matchingPasswords;
+
 
   // Evita vazar memória com blob URLs de preview que nunca foram usadas (se o
   // usuário trocar de foto várias vezes antes de salvar, ou sair da tela).
@@ -63,14 +76,17 @@ export default function EditProfile() {
     };
   }, [photoPreviewUrl]);
 
-  // Apaga tudo que já existe na pasta do usuário (exceto, opcionalmente, um arquivo).
-  const cleanupOldPhotos = async (keepPath?: string) => {
-    if (!user) return;
-    const { data: files } = await supabase.storage.from("avatars").list(user.id);
-    const toRemove = (files ?? [])
-      .map((f) => `${user.id}/${f.name}`)
-      .filter((path) => path !== keepPath);
-    if (toRemove.length > 0) await supabase.storage.from("avatars").remove(toRemove);
+  // Remove apenas a foto anterior, depois de salvar o novo perfil.
+  // Nunca apaga outras fotos que possam estar sendo enviadas em outra aba.
+  const cleanupOldPhoto = async (previousUrl?: string | null) => {
+    if (!user || !previousUrl) return;
+    const bucket = supabase.storage.from("avatars");
+    const prefix = bucket.getPublicUrl(`${user.id}/`).data.publicUrl;
+    if (!previousUrl.startsWith(prefix)) return;
+    const filename = decodeURIComponent(previousUrl.slice(prefix.length).split(/[?#]/)[0]);
+    if (!/^avatar-[a-zA-Z0-9-]+\.(jpg|jpeg|png|webp)$/.test(filename)) return;
+    const { error } = await bucket.remove([`${user.id}/${filename}`]);
+    if (error) console.warn("[BRIO] Falha ao remover foto anterior:", error);
   };
 
   const handlePhotoSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -88,7 +104,6 @@ export default function EditProfile() {
       return;
     }
 
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPendingPhotoFile(file);
     setPhotoPreviewUrl(URL.createObjectURL(file));
     setRemovePhoto(false);
@@ -98,7 +113,6 @@ export default function EditProfile() {
   // Só marca a remoção como pendente — some da tela, mas só vira de verdade
   // no storage/perfil quando "Salvar alterações" for clicado.
   const handleStageRemovePhoto = () => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPendingPhotoFile(null);
     setPhotoPreviewUrl(null);
     setRemovePhoto(true);
@@ -106,7 +120,6 @@ export default function EditProfile() {
   };
 
   const handleUndoPhotoChange = () => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
     setPendingPhotoFile(null);
     setPhotoPreviewUrl(null);
     setRemovePhoto(false);
@@ -115,338 +128,271 @@ export default function EditProfile() {
 
   const handleSaveInfo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) {
-      setFeedback({ type: "err", msg: "O nome não pode ser vazio." });
+    if (savingRef.current || !user) return;
+    if (!form.name.trim() || !form.email.trim()) {
+      setFeedback({ type: "err", msg: "Informe seu nome e e-mail." });
       return;
     }
-
+    savingRef.current = true;
     setSaving(true);
     setFeedback(null);
-
-    let avatarUrl: string | undefined; // undefined = não mexe na foto atual
-    let uploadedPath: string | undefined;
-
-    if (pendingPhotoFile && user) {
-      const ext = ALLOWED_TYPES[pendingPhotoFile.type];
-      // Nome único por upload evita o navegador mostrar a foto antiga em cache.
-      const path = `${user.id}/avatar-${Date.now()}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(path, pendingPhotoFile, { contentType: pendingPhotoFile.type, upsert: false });
-
-      if (uploadError) {
-        setSaving(false);
-        setFeedback({ type: "err", msg: "Não foi possível enviar a foto. Tente novamente." });
-        return;
+    const previousUrl = user.avatarUrl;
+    try {
+      let avatarUrl: string | undefined;
+      if (pendingPhotoFile) {
+        const ext = ALLOWED_TYPES[pendingPhotoFile.type];
+        const path = `${user.id}/avatar-${Date.now()}-${crypto.randomUUID()}.${ext}`;
+        const bucket = supabase.storage.from("avatars");
+        const { error } = await bucket.upload(path, pendingPhotoFile, {
+          contentType: pendingPhotoFile.type, upsert: false,
+        });
+        if (error) throw new Error("Não foi possível enviar a foto. Tente novamente.");
+        avatarUrl = bucket.getPublicUrl(path).data.publicUrl;
+      } else if (removePhoto) {
+        avatarUrl = "";
       }
-
-      const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
-      avatarUrl = urlData.publicUrl;
-      uploadedPath = path;
-    } else if (removePhoto) {
-      avatarUrl = "";
-    }
-
-    const result = await updateProfile({
-      name: form.name,
-      email: form.email,
-      bio: form.bio,
-      avatarColor: form.avatarColor,
-      ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-    });
-
-    if (!result.success) {
+      const result = await updateProfile({
+        name: form.name.trim(),
+        email: form.email.trim(),
+        bio: form.bio.trim(),
+        avatarColor: form.avatarColor,
+        ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+      });
+      if (!result.success) throw new Error(result.error || "Erro ao atualizar perfil.");
+      if (avatarUrl !== undefined && avatarUrl !== previousUrl) {
+        try {
+          await cleanupOldPhoto(previousUrl);
+        } catch (error) {
+          console.warn("[BRIO] Falha na limpeza da foto anterior:", error);
+        }
+      }
+      setPendingPhotoFile(null);
+      setPhotoPreviewUrl(null);
+      setRemovePhoto(false);
+      setFeedback({ type: "ok", msg: form.email.trim() !== user.email
+        ? "Alterações salvas. Confira se há uma solicitação de confirmação do novo e-mail na sua caixa de entrada."
+        : "Perfil atualizado com sucesso." });
+    } catch (error) {
+      setFeedback({ type: "err", msg: error instanceof Error ? error.message : "Não foi possível salvar as alterações." });
+    } finally {
+      savingRef.current = false;
       setSaving(false);
-      setFeedback({ type: "err", msg: result.error || "Erro ao atualizar perfil." });
-      return;
     }
-
-    if (pendingPhotoFile || removePhoto) {
-      await cleanupOldPhotos(uploadedPath);
-    }
-
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    setPendingPhotoFile(null);
-    setPhotoPreviewUrl(null);
-    setRemovePhoto(false);
-
-    setSaving(false);
-    setFeedback({ type: "ok", msg: "Perfil atualizado com sucesso!" });
-    setTimeout(() => setFeedback(null), 3000);
-  };
-
-  const handleCancel = () => {
-    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
-    navigate(-1);
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pwForm.next.length < 8) {
-      setFeedback({ type: "err", msg: "A nova senha deve ter pelo menos 8 caracteres." });
-      return;
-    }
-    if (pwForm.next !== pwForm.confirm) {
-      setFeedback({ type: "err", msg: "As senhas não coincidem." });
-      return;
-    }
-    const result = await changePassword(pwForm.current, pwForm.next);
-    if (result.success) {
+    if (savingRef.current || !validPassword) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const result = await changePassword(pwForm.current, pwForm.next);
+      if (!result.success) throw new Error(result.error || "Erro ao alterar senha.");
+      setPwForm(emptyPassword);
+      setVisiblePasswords(hiddenPasswords);
       setFeedback({ type: "ok", msg: "Senha alterada com sucesso!" });
-      setPwForm({ current: "", next: "", confirm: "" });
-    } else {
-      setFeedback({ type: "err", msg: result.error || "Erro ao alterar senha." });
+    } catch (error) {
+      setFeedback({ type: "err", msg: error instanceof Error ? error.message : "Não foi possível alterar a senha." });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    setTimeout(() => setFeedback(null), 3000);
   };
 
-  // Prioridade de exibição: foto nova escolhida > "sem foto" se marcada pra
-  // remoção > foto que já está salva.
+  function switchTab(next: Tab) {
+    if (savingRef.current || next === tab) return;
+    setTab(next);
+    setFeedback(null);
+    setPwForm(emptyPassword);
+    setVisiblePasswords(hiddenPasswords);
+  }
+
   const displayAvatarUrl = pendingPhotoFile ? photoPreviewUrl : (removePhoto ? null : user?.avatarUrl);
-  const hasPendingPhotoChange = !!pendingPhotoFile || removePhoto;
+  const hasPendingPhotoChange = Boolean(pendingPhotoFile) || removePhoto;
 
   return (
-    <div className="max-w-xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate(-1)}
-          className="w-9 h-9 rounded-xl bg-card border border-border flex items-center justify-center hover:bg-secondary transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-muted-foreground" />
+    <div className="max-w-5xl mx-auto space-y-6 pb-8">
+      <header className="flex items-center gap-4">
+        <button type="button" aria-label="Voltar ao perfil" disabled={saving}
+          onClick={() => navigate("/profile")}
+          className="w-10 h-10 shrink-0 rounded-lg border border-border bg-card flex items-center justify-center hover:bg-muted disabled:opacity-50">
+          <ArrowLeft className="w-4 h-4" />
         </button>
         <div>
-          <h1 className="text-xl font-heading font-bold text-foreground">Editar Perfil</h1>
-          <p className="text-xs text-muted-foreground">Atualize suas informações pessoais</p>
+          <h1 className="text-2xl font-heading font-bold text-foreground">Configurações da conta</h1>
+          <p className="text-sm text-muted-foreground mt-1">Gerencie seu perfil e sua segurança.</p>
         </div>
-      </div>
+      </header>
 
-      <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-card border border-border rounded-2xl p-6"
-      >
-        <div className="flex flex-col items-center mb-6">
-          <div className="relative">
-            <UserAvatar
-              url={displayAvatarUrl}
-              color={form.avatarColor}
-              name={form.name || user?.name}
-              size={80}
-              className="shadow-lg text-2xl"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={saving}
-              aria-label="Trocar foto de perfil"
-              className="absolute -bottom-1 -right-1 w-7 h-7 bg-primary hover:bg-primary/90 disabled:opacity-70 rounded-lg flex items-center justify-center border-2 border-card transition-colors"
-            >
-              {saving ? (
-                <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
-              ) : (
-                <Camera className="w-3.5 h-3.5 text-white" />
-              )}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handlePhotoSelected}
-              className="hidden"
-            />
-          </div>
-
-          {hasPendingPhotoChange ? (
-            <div className="mt-3 flex items-center gap-2">
-              <span className="text-xs text-primary">
-                {pendingPhotoFile ? "Nova foto selecionada" : "Foto será removida"}
-              </span>
-              <button
-                type="button"
-                onClick={handleUndoPhotoChange}
-                disabled={saving}
-                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-60"
-              >
-                <X className="w-3 h-3" /> Desfazer
-              </button>
-            </div>
-          ) : user?.avatarUrl ? (
-            <button
-              type="button"
-              onClick={handleStageRemovePhoto}
-              disabled={saving}
-              className="mt-3 text-xs text-muted-foreground hover:text-destructive transition-colors disabled:opacity-60"
-            >
-              Remover foto
-            </button>
-          ) : (
-            <p className="mt-3 text-xs text-muted-foreground">JPG, PNG ou WebP, até 2 MB</p>
-          )}
-        </div>
-
-        <div className="flex gap-1 p-1 bg-secondary rounded-xl mb-6">
-          {([["info", "Informações"], ["password", "Senha"]] as [Tab, string][]).map(([t, label]) => (
-            <button
-              key={t}
-              onClick={() => { setTab(t); setFeedback(null); }}
-              className={cn(
-                "flex-1 py-2 text-sm font-semibold rounded-lg transition-all",
-                tab === t ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {label}
+      <div className="grid grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] gap-5 items-start">
+        <nav aria-label="Configurações" className="rounded-xl border border-border bg-card p-2 space-y-1">
+          {([
+            { id: "info", label: "Informações pessoais", icon: User },
+            { id: "password", label: "Segurança", icon: ShieldCheck },
+          ] as const).map(item => (
+            <button key={item.id} type="button" disabled={saving} aria-pressed={tab === item.id}
+              onClick={() => switchTab(item.id)}
+              className={cn("w-full flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm transition-colors disabled:opacity-60",
+                tab === item.id ? "bg-primary/10 text-primary font-medium" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+              <item.icon className="w-4 h-4 shrink-0" />
+              <span className="flex-1">{item.label}</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           ))}
-        </div>
+        </nav>
 
-        <AnimatePresence>
+        <div className="min-w-0 space-y-4">
           {feedback && (
-            <motion.div
-              key="feedback"
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className={cn(
-                "flex items-center gap-2 rounded-xl px-3 py-2.5 mb-4 text-sm border",
-                feedback.type === "ok"
-                  ? "bg-accent/10 border-accent/20 text-accent"
-                  : "bg-destructive/10 border-destructive/20 text-destructive"
-              )}
-            >
-              {feedback.type === "ok" ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-              {feedback.msg}
-            </motion.div>
+            <div role={feedback.type === "err" ? "alert" : "status"}
+              className={cn("flex items-center gap-3 rounded-lg border p-3.5 text-sm",
+                feedback.type === "ok" ? "bg-accent/10 border-accent/20 text-accent" : "bg-destructive/10 border-destructive/20 text-destructive")}>
+              {feedback.type === "ok" ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+              <span className="flex-1">{feedback.msg}</span>
+              <button type="button" aria-label="Fechar mensagem" onClick={() => setFeedback(null)}><X className="w-4 h-4" /></button>
+            </div>
           )}
-        </AnimatePresence>
 
-        {tab === "info" && (
-          <motion.form
-            key="info"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            onSubmit={handleSaveInfo}
-            className="space-y-4"
-          >
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                <User className="w-3.5 h-3.5" /> Nome
-              </label>
-              <input
-                type="text"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full bg-secondary/50 border border-border rounded-xl px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                placeholder="Seu nome"
-              />
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                <Mail className="w-3.5 h-3.5" /> Email
-              </label>
-              <input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="w-full bg-secondary/50 border border-border rounded-xl px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                placeholder="seu@email.com"
-              />
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                <FileText className="w-3.5 h-3.5" /> Bio
-              </label>
-              <textarea
-                value={form.bio}
-                onChange={(e) => setForm({ ...form, bio: e.target.value })}
-                rows={3}
-                maxLength={160}
-                className="w-full bg-secondary/50 border border-border rounded-xl px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
-                placeholder="Fale um pouco sobre você..."
-              />
-              <p className="text-[10px] text-muted-foreground mt-1 text-right">{form.bio.length}/160</p>
-            </div>
-
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-2">
-                <Palette className="w-3.5 h-3.5" /> Cor do avatar
-              </label>
-              <div className="flex gap-2 flex-wrap">
-                {AVATAR_COLORS.slice(0, 9).map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() => setForm({ ...form, avatarColor: color })}
-                    className={cn(
-                      "w-8 h-8 rounded-lg transition-all",
-                      form.avatarColor === color && "ring-2 ring-white ring-offset-2 ring-offset-card scale-110"
+          {tab === "info" && (
+            <form onSubmit={handleSaveInfo} className="space-y-4">
+              <section className={panelClass}>
+                <h2 className="font-semibold text-foreground">Foto de perfil</h2>
+                <p className="text-sm text-muted-foreground mt-1">Personalize sua identidade no BRIO.</p>
+                <div className="flex flex-wrap items-center gap-5 mt-5">
+                  <UserAvatar url={displayAvatarUrl} color={form.avatarColor} name={form.name || "Estudante"} size={88} className="rounded-full border-2 border-border shrink-0" />
+                  <div className="flex-1 min-w-[160px] space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" disabled={saving} onClick={() => fileInputRef.current?.click()} className={secondaryButton}>
+                        <Camera className="w-4 h-4" /> Alterar foto
+                      </button>
+                      {displayAvatarUrl && (
+                        <button type="button" disabled={saving} onClick={handleStageRemovePhoto} className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:text-destructive disabled:opacity-50">
+                          <Trash2 className="w-4 h-4" /> Remover
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">JPG, PNG ou WebP, até 2 MB.</p>
+                    {hasPendingPhotoChange && (
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <span className="text-primary">{removePhoto ? "Remoção pendente" : "Nova foto selecionada"}</span>
+                        <button type="button" disabled={saving} onClick={handleUndoPhotoChange} className="text-muted-foreground underline">Desfazer</button>
+                      </div>
                     )}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
+                  </div>
+                  <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelected} className="hidden" disabled={saving} />
+                </div>
+              </section>
+
+              <section className={cn(panelClass, "space-y-5")}>
+                <div>
+                  <h2 className="font-semibold text-foreground">Informações pessoais</h2>
+                  <p className="text-sm text-muted-foreground mt-1">Atualize os dados da sua conta.</p>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="profile-name" className="text-sm font-medium block mb-2">Nome</label>
+                    <input id="profile-name" type="text" autoComplete="name" required disabled={saving}
+                      value={form.name} onChange={e => setForm(prev => ({ ...prev, name: e.target.value }))} className={fieldClass} placeholder="Seu nome" />
+                  </div>
+                  <div>
+                    <label htmlFor="profile-email" className="text-sm font-medium block mb-2">E-mail</label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                      <input id="profile-email" type="email" autoComplete="email" required disabled={saving}
+                        value={form.email} onChange={e => setForm(prev => ({ ...prev, email: e.target.value }))} className={cn(fieldClass, "pl-10")} />
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="profile-bio" className="text-sm font-medium block mb-2">Biografia</label>
+                  <textarea id="profile-bio" rows={4} maxLength={160} disabled={saving} value={form.bio}
+                    onChange={e => setForm(prev => ({ ...prev, bio: e.target.value }))} className={cn(fieldClass, "resize-none")} placeholder="Conte um pouco sobre você..." />
+                  <div className="flex justify-between gap-2 mt-1 text-xs text-muted-foreground">
+                    <span>Uma breve apresentação pessoal.</span><span>{form.bio.length}/160</span>
+                  </div>
+                </div>
+                <div className="border-t border-border pt-5">
+                  <p className="text-sm font-medium">Cor do avatar</p>
+                  <p className="text-xs text-muted-foreground mt-1 mb-3">Utilizada na ausência de uma foto.</p>
+                  <div className="flex flex-wrap gap-3">
+                    {AVATAR_COLORS.map(color => (
+                      <button key={color} type="button" disabled={saving} aria-label={`Selecionar cor ${color}`} aria-pressed={form.avatarColor === color}
+                        onClick={() => setForm(prev => ({ ...prev, avatarColor: color }))}
+                        className={cn("w-9 h-9 rounded-full flex items-center justify-center", form.avatarColor === color && "ring-2 ring-primary ring-offset-2 ring-offset-card")}
+                        style={{ backgroundColor: color }}>
+                        {form.avatarColor === color && <Check className="w-4 h-4 text-white" />}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+              <div className="flex flex-wrap justify-end gap-3">
+                <button type="button" disabled={saving} onClick={() => navigate("/profile")} className={secondaryButton}>Cancelar</button>
+                <button type="submit" disabled={saving} className={primaryButton}>
+                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {saving ? "Salvando..." : "Salvar alterações"}
+                </button>
               </div>
-            </div>
+            </form>
+          )}
 
-            <div className="pt-2 flex gap-3">
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={saving}
-                className="flex-1 py-2.5 bg-secondary hover:bg-secondary/80 text-muted-foreground rounded-xl text-sm font-medium transition-colors disabled:opacity-60"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 py-2.5 bg-primary hover:bg-primary/90 disabled:opacity-70 text-white rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2"
-              >
-                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {saving ? "Salvando..." : "Salvar alterações"}
-              </button>
-            </div>
-          </motion.form>
-        )}
-
-        {tab === "password" && (
-          <motion.form
-            key="password"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            onSubmit={handleChangePassword}
-            className="space-y-4"
-          >
-            {[
-              { label: "Senha atual", key: "current", placeholder: "Senha atual" },
-              { label: "Nova senha", key: "next", placeholder: "Mínimo 8 caracteres" },
-              { label: "Confirmar nova senha", key: "confirm", placeholder: "Repita a nova senha" },
-            ].map((field) => (
-              <div key={field.key}>
-                <label className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground mb-1.5">
-                  <Lock className="w-3.5 h-3.5" /> {field.label}
-                </label>
-                <input
-                  type="password"
-                  placeholder={field.placeholder}
-                  value={pwForm[field.key as keyof typeof pwForm]}
-                  onChange={(e) => setPwForm({ ...pwForm, [field.key]: e.target.value })}
-                  className="w-full bg-secondary/50 border border-border rounded-xl px-4 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-                />
+          {tab === "password" && (
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <section className={panelClass}>
+                <div className="flex items-center gap-3 mb-6">
+                  <div className="w-11 h-11 shrink-0 rounded-lg bg-primary/10 flex items-center justify-center"><Lock className="w-5 h-5 text-primary" /></div>
+                  <div>
+                    <h2 className="font-semibold text-foreground">Alterar senha</h2>
+                    <p className="text-sm text-muted-foreground mt-1">Mantenha sua conta protegida.</p>
+                  </div>
+                </div>
+                <div className="space-y-5">
+                  {([
+                    { key: "current", label: "Senha atual", placeholder: "Informe sua senha atual", autocomplete: "current-password" },
+                    { key: "next", label: "Nova senha", placeholder: "Crie uma nova senha", autocomplete: "new-password" },
+                    { key: "confirm", label: "Confirmar nova senha", placeholder: "Repita a nova senha", autocomplete: "new-password" },
+                  ] as const).map(field => (
+                    <div key={field.key}>
+                      <label htmlFor={`password-${field.key}`} className="text-sm font-medium block mb-2">{field.label}</label>
+                      <div className="relative">
+                        <input id={`password-${field.key}`} type={visiblePasswords[field.key] ? "text" : "password"} required disabled={saving}
+                          autoComplete={field.autocomplete} value={pwForm[field.key]} onChange={e => setPwForm(prev => ({ ...prev, [field.key]: e.target.value }))}
+                          placeholder={field.placeholder} className={cn(fieldClass, "pr-12")} />
+                        <button type="button" disabled={saving} aria-label={`${visiblePasswords[field.key] ? "Ocultar" : "Mostrar"} ${field.label.toLowerCase()}`}
+                          aria-pressed={visiblePasswords[field.key]} onClick={() => setVisiblePasswords(prev => ({ ...prev, [field.key]: !prev[field.key] }))}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground">
+                          {visiblePasswords[field.key] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-5 rounded-lg border border-border bg-background p-4">
+                  <p className="text-xs font-semibold text-foreground mb-3">Requisitos da nova senha</p>
+                  <div className="space-y-2.5">
+                    {[
+                      { label: "Pelo menos 8 caracteres", valid: validLength },
+                      { label: "As duas novas senhas coincidem", valid: matchingPasswords },
+                    ].map(item => (
+                      <div key={item.label} className={cn("flex items-center gap-2 text-xs", item.valid ? "text-accent" : "text-muted-foreground")}>
+                        {item.valid ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <span className="w-4 h-4 rounded-full border border-current shrink-0" />}
+                        {item.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+              <div className="flex flex-wrap justify-end gap-3">
+                <button type="button" disabled={saving} onClick={() => switchTab("info")} className={secondaryButton}>Cancelar</button>
+                <button type="submit" disabled={saving || !validPassword} className={primaryButton}>
+                  {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {saving ? "Alterando..." : "Atualizar senha"}
+                </button>
               </div>
-            ))}
-
-            <div className="pt-2">
-              <button
-                type="submit"
-                className="w-full py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl text-sm font-semibold transition-colors"
-              >
-                Alterar senha
-              </button>
-            </div>
-          </motion.form>
-        )}
-      </motion.div>
+            </form>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

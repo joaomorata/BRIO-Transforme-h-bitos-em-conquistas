@@ -195,7 +195,7 @@ export default function Estudar() {
       </div>
 
       {/* Abas */}
-      <div className="grid grid-cols-4 gap-1 bg-secondary/50 border border-border rounded-2xl p-1">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-secondary/50 border border-border rounded-2xl p-1">
         {TABS.map((tab) => {
           const active = pageView === tab.id;
           return (
@@ -203,7 +203,7 @@ export default function Estudar() {
               key={tab.id}
               onClick={() => setPageView(tab.id)}
               className={cn(
-                "relative h-10 rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5",
+                "relative min-h-11 rounded-xl text-xs sm:text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 px-2",
                 active ? "text-white" : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -242,7 +242,7 @@ export default function Estudar() {
               <select
                 value={examSubjectId}
                 onChange={(e) => setExamSubjectId(e.target.value ? Number(e.target.value) : "")}
-                className="flex-1 h-11 rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                className="flex-1 min-w-0 h-11 rounded-xl border border-input bg-background px-3 text-base sm:text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">Selecione a matéria</option>
                 {SUBJECTS.map((s) => (
@@ -255,7 +255,7 @@ export default function Estudar() {
                 type="date"
                 value={examDate}
                 onChange={(e) => setExamDate(e.target.value)}
-                className="h-11 rounded-xl border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                className="min-w-0 max-w-full h-11 rounded-xl border border-input bg-background px-3 text-base sm:text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
               <button
                 onClick={() => {
@@ -406,7 +406,7 @@ export default function Estudar() {
             {/* 2. Dificuldade */}
             <div className="bg-card border border-border rounded-2xl p-5 space-y-4">
               <p className="text-[11px] font-mono text-muted-foreground uppercase tracking-widest">2 · Dificuldade</p>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {DIFFICULTIES.map((d) => {
                   const active = selectedDifficulty.id === d.id;
                   return (
@@ -585,7 +585,7 @@ export default function Estudar() {
             key="result"
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="bg-card border border-border rounded-2xl p-8 flex flex-col items-center gap-6 text-center"
+            className="bg-card border border-border rounded-2xl p-4 sm:p-8 flex flex-col items-center gap-6 text-center"
           >
             <div className="w-20 h-20 rounded-2xl bg-primary/20 border border-primary/30 flex items-center justify-center">
               <Trophy className="w-10 h-10 text-primary" />
@@ -628,7 +628,7 @@ export default function Estudar() {
                 : "Continue estudando! Você vai melhorar!"}
             </p>
 
-            <div className="flex gap-3 w-full">
+            <div className="flex flex-col sm:flex-row gap-3 w-full">
               <button
                 onClick={() => startQuiz()}
                 className="flex-1 h-11 bg-primary hover:bg-primary/90 text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-all"

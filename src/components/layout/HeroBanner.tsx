@@ -39,8 +39,8 @@ export default function HeroBanner({ stats, userName }: HeroBannerProps) {
   const progressPct = nextXP > prevXP ? ((xp - prevXP) / (nextXP - prevXP)) * 100 : 0;
 
   return (
-    <div className="mb-6 rounded-2xl border border-border bg-[hsl(230_30%_5%)] p-5 md:p-6">
-      <div className="flex flex-col gap-5 md:flex-row md:items-center">
+    <div className="mb-6 min-w-0 rounded-2xl border border-border bg-card p-4 md:p-6">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center">
         <div className="flex items-center gap-3.5">
           <UserAvatar
             url={user?.avatarUrl}
@@ -50,7 +50,7 @@ export default function HeroBanner({ stats, userName }: HeroBannerProps) {
             className="text-lg"
           />
           <div>
-            <p className="font-heading text-base font-bold leading-tight text-foreground">
+            <p className="font-heading text-base font-bold leading-tight text-foreground [overflow-wrap:anywhere]">
               Olá, {displayName}
             </p>
             <div className="mt-1 flex items-center gap-1.5">
@@ -79,8 +79,8 @@ export default function HeroBanner({ stats, userName }: HeroBannerProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5">
+        <div className="grid grid-cols-2 gap-2 xl:flex xl:items-center">
+          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-secondary/40 px-2.5 py-2.5 sm:px-3.5">
             <Flame className="h-4 w-4 text-accent" />
             <div>
               <p className="text-sm font-bold leading-none text-foreground">{stats.current_streak}</p>
@@ -88,7 +88,7 @@ export default function HeroBanner({ stats, userName }: HeroBannerProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-secondary/40 px-2.5 py-2.5 sm:px-3.5">
             <CheckCircle2 className="h-4 w-4 text-primary" />
             <div>
               <p className="text-sm font-bold leading-none text-foreground">{stats.tasks_completed}</p>
