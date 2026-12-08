@@ -164,6 +164,7 @@ interface AppContextType {
   quizResults: QuizResult[];
   examPlans: ExamPlan[];
   syncStatus: SyncStatus;
+  retrySync: () => void;
   addXP: (amount: number) => void;
   completeTask: (taskId: string) => void;
   addTask: (task: Omit<Task, "id" | "created_at" | "status">) => void;
@@ -396,22 +397,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("offline");
   const [retryVersion, setRetryVersion] = useState(0);
 
-  // Retenta a sincronização ao reconectar e periodicamente enquanto houver
-  // pendências. Não depende de atualizar manualmente a página.
+  // BRIO: recuperação de sincronização v1
+  // O carregamento inicial e a fila de tarefas têm estados independentes.
+  const [loadStatus, setLoadStatus] = useState<SyncStatus>("syncing");
+  const loadAttemptRef = useRef<symbol | null>(null);
+
+  const retryLoad = useCallback((force = false) => {
+    if (!userId || !navigator.onLine || loadAttemptRef.current) return;
+    // Não recarregar todos os dados apenas porque uma tarefa está em conflito.
+    if (loadStatus === "offline" || readPending(userId) > 0 || (force && !hasPendingTasks(userId))) {
+      setRetryVersion((version) => version + 1);
+    }
+  }, [userId, loadStatus]);
+
+  const retrySync = useCallback(() => {
+    if (!userId || !navigator.onLine) return;
+    retryLoad(true);
+    window.dispatchEvent(new Event("brio:retry-tasks"));
+  }, [userId, retryLoad]);
+
   useEffect(() => {
     if (!userId) return;
-    const retry = () => {
-      if (navigator.onLine && readPending(userId) > 0) {
-        setRetryVersion((version) => version + 1);
-      }
+    const retry = () => retryLoad();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") retry();
     };
     window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", onVisible);
     const interval = window.setInterval(retry, 30000);
     return () => {
       window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(interval);
     };
-  }, [userId]);
+  }, [userId, retryLoad]);
 
   // Envia operações de tarefas pendentes ao iniciar, ao reconectar e periodicamente.
   // Não reinicia os outros estados a cada tentativa.
@@ -427,11 +446,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? "synced" : "offline");
     };
     void retryTasks();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void retryTasks();
+    };
     window.addEventListener("online", retryTasks);
+    window.addEventListener("brio:retry-tasks", retryTasks);
+    document.addEventListener("visibilitychange", onVisible);
     const interval = window.setInterval(retryTasks, 30000);
     return () => {
       active = false;
       window.removeEventListener("online", retryTasks);
+      window.removeEventListener("brio:retry-tasks", retryTasks);
+      document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(interval);
     };
   }, [userId]);
@@ -492,19 +518,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Ao logar (ou trocar de conta no mesmo navegador), carrega o cache local
   // na hora e tenta buscar/gravar no Supabase em segundo plano.
   useEffect(() => {
-    stateOwnerRef.current = userId;
-    setStats(readLocalStats(userId));
-    setTasks(readLocalTasks(userId));
-    setMoodEntries(readLocalMood(userId));
-    setQuizResults(readLocalQuiz(userId));
-    setExamPlans(readLocalExamPlans(userId));
+    // Na mesma conta, não reiniciar o estado local em cada tentativa.
+    if (stateOwnerRef.current !== userId) {
+      stateOwnerRef.current = userId;
+      setStats(readLocalStats(userId));
+      setTasks(readLocalTasks(userId));
+      setMoodEntries(readLocalMood(userId));
+      setQuizResults(readLocalQuiz(userId));
+      setExamPlans(readLocalExamPlans(userId));
+    }
 
     if (!userId) {
+      setLoadStatus("offline");
       setSyncStatus("offline");
       return;
     }
 
     let cancelled = false;
+    const attempt = Symbol("brio-load");
+    loadAttemptRef.current = attempt;
+    setLoadStatus("syncing");
+
+    const finishLoad = (status: SyncStatus) => {
+      if (cancelled || loadAttemptRef.current !== attempt) return;
+      loadAttemptRef.current = null;
+      setLoadStatus(status);
+    };
+    const cancelLoad = () => {
+      cancelled = true;
+      if (loadAttemptRef.current === attempt) loadAttemptRef.current = null;
+    };
 
     const pendingCount = readPending(userId);
 
@@ -531,6 +574,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               { onConflict: "user_id" }
             );
           if (statsErr) throw statsErr;
+          if (cancelled) return;
 
           // Exclusões feitas offline vêm antes dos upserts.
           const queued = readDeleteQueue(userId);
@@ -544,6 +588,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (queued.exam_plans.length > 0) {
             const { error: delErr } = await supabase.from("exam_plans").delete().in("id", queued.exam_plans);
             if (delErr) throw delErr;
+            if (cancelled) return;
           }
           writeDeleteQueue(userId, { tasks: queued.tasks, exam_plans: [] });
 
@@ -558,6 +603,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               .from("mood_entries")
               .upsert(localMoodSnap.map((m) => ({ ...m, user_id: userId })), { onConflict: "id" });
             if (moodErr) throw moodErr;
+            if (cancelled) return;
           }
 
           const localQuizSnap = readLocalQuiz(userId);
@@ -566,6 +612,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               .from("quiz_results")
               .upsert(localQuizSnap.map((q) => ({ ...q, user_id: userId })), { onConflict: "id" });
             if (quizErr) throw quizErr;
+            if (cancelled) return;
           }
 
           const localExamSnap = readLocalExamPlans(userId);
@@ -574,6 +621,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               .from("exam_plans")
               .upsert(localExamSnap.map((p) => ({ ...p, user_id: userId })), { onConflict: "id" });
             if (examErr) throw examErr;
+            if (cancelled) return;
           }
 
           // Se houve novas edições durante o envio, não podemos declarar a
@@ -581,18 +629,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const remaining = Math.max(0, readPending(userId) - pendingCount);
           localStorage.setItem(pendingKey(userId), String(remaining));
           if (!cancelled) setSyncStatus(remaining || hasPendingTasks(userId) ? "offline" : "synced");
+          finishLoad("synced");
         } catch (error) {
           console.error("Falha ao sincronizar dados pendentes:", error);
           // Ainda sem internet (ou Supabase fora do ar): mantém o contador
           // e segue 100% funcional com o cache local. Tenta de novo no
           // próximo carregamento ou na próxima mutação.
           if (!cancelled) setSyncStatus("offline");
+          finishLoad("offline");
         }
       })();
 
-      return () => {
-        cancelled = true;
-      };
+      return cancelLoad;
     }
 
     setSyncStatus("syncing");
@@ -608,30 +656,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (statsError) throw statsError;
         if (cancelled) return;
 
-        if (statsRow) {
-          const {
-            user_id: _uid,
-            updated_at: _u,
-            display_name: _dn,
-            avatar_color: _ac,
-            avatar_url: _au,
-            ...rest
-          } = statsRow as Record<string, unknown>;
-          setStats(rest as unknown as UserStats);
-        } else {
-          const seed = readLocalStats(userId);
-          const { error: insertError } = await supabase
-            .from("user_stats")
-            .insert({
-              user_id: userId,
-              ...seed,
-              display_name: user?.name ?? null,
-              avatar_color: user?.avatarColor ?? null,
-                avatar_url: user?.avatarUrl ?? null,
-            });
-          if (insertError) throw insertError;
-          setStats(seed);
-        }
+   
+let resolvedStats = statsRow;
+
+if (!resolvedStats) {
+  const seed = readLocalStats(userId);
+
+  const { error: insertError } = await supabase
+    .from("user_stats")
+    .upsert(
+      {
+        user_id: userId,
+        ...seed,
+        display_name: user?.name ?? null,
+        avatar_color: user?.avatarColor ?? null,
+        avatar_url: user?.avatarUrl ?? null,
+      },
+      {
+        onConflict: "user_id",
+        ignoreDuplicates: true,
+      }
+    );
+
+  if (insertError) throw insertError;
+  if (cancelled) return;
+
+  const { data: savedStats, error: reloadError } =
+    await supabase
+      .from("user_stats")
+      .select("*")
+      .eq("user_id", userId)
+      .single();
+
+  if (reloadError) throw reloadError;
+  if (cancelled) return;
+
+  resolvedStats = savedStats;
+}
+
+if (!resolvedStats) {
+  throw new Error("Estatísticas não encontradas.");
+}
+
+const {
+  user_id: _uid,
+  updated_at: _u,
+  display_name: _dn,
+  avatar_color: _ac,
+  avatar_url: _au,
+  ...rest
+} = resolvedStats as Record<string, unknown>;
+
+if (cancelled) return;
+
+setStats(rest as unknown as UserStats);
 
         const { data: taskRows, error: tasksError } = await supabase
           .from("tasks")
@@ -714,16 +792,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (!cancelled) setSyncStatus(readPending(userId) > 0 || hasPendingTasks(userId) ? "offline" : "synced");
+        finishLoad("synced");
       } catch (error) {
+        if (cancelled) return;
         console.error("Falha ao carregar/sincronizar dados do Supabase:", error);
-        // Sem internet ou projeto fora do ar: segue 100% funcional com o cache local.
         setSyncStatus("offline");
+        finishLoad("offline");
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return cancelLoad;
   }, [userId, retryVersion]);
 
   const pushStats = useCallback((next: UserStats) => {
@@ -1103,7 +1181,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         moodEntries,
         quizResults,
         examPlans,
-        syncStatus,
+        syncStatus: loadStatus === "synced" ? syncStatus : loadStatus,
+        retrySync,
         addXP,
         completeTask,
         addTask,
